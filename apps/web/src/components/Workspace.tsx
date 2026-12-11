@@ -33,6 +33,7 @@ import { AssistantMessage, UserBubble, type NumberedCitation } from "./MessageVi
 import { DocumentPanel, DropZone, LibraryPanel, SourcePanel } from "./Panels";
 import { Button, Modal, timeAgo } from "./ui";
 import { Notifications, type Toast } from "./Notifications";
+import { SidebarResizer } from "./SidebarResizer";
 
 type Panel =
   | { kind: "library" }
@@ -352,7 +353,7 @@ export function Workspace() {
     <div className="flex h-full overflow-hidden">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-sidebar transition-transform md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-line bg-sidebar transition-transform md:relative md:w-[var(--sidebar-w)] md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -422,6 +423,7 @@ export function Workspace() {
             <LogOut className="size-4" />
           </button>
         </div>
+        <SidebarResizer />
       </aside>
       {sidebarOpen && <div className="fixed inset-0 z-30 bg-black/20 md:hidden" onClick={() => setSidebarOpen(false)} />}
 

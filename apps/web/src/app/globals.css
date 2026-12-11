@@ -95,6 +95,7 @@
 /* The app follows the operating system's light/dark setting. */
 :root {
   color-scheme: light dark;
+  --sidebar-w: 256px; /* desktop sidebar width; the resize handle overrides it */
   --canvas: #fbfaf8;
   --sidebar: #f5f4f1;
   --surface: #ffffff;
