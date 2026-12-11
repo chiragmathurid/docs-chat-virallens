@@ -14,6 +14,12 @@ const upload = multer({
 
 export const documentsRouter = Router();
 
+/** "Q3_Report__final.pdf" → "Q3 Report final" */
+export function documentTitle(filename: string): string {
+  const base = filename.replace(/\.[^.]+$/, "").replace(/[_\s]+/g, " ").trim();
+  return base || filename;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function isUuid(v: unknown): v is string {
   return typeof v === "string" && UUID.test(v);
@@ -28,7 +34,13 @@ documentsRouter.get("/", async (req, res) => {
             json_build_object(
               'id', v.id, 'versionNo', v.version_no, 'filename', v.filename, 'status', v.status,
               'error', v.error, 'pageCount', v.page_count, 'warnings', v.warnings,
-              'createdAt', v.created_at) AS current,
+              'createdAt', v.created_at,
+              'documentType', v.briefing->>'document_type',
+              'summary', v.briefing->>'summary',
+              'suggestedQuestions', coalesce(v.briefing->'suggested_questions', '[]'::jsonb),
+              'hasEmbeddedInstructions',
+                jsonb_array_length(coalesce(v.briefing->'embedded_instructions', '[]'::jsonb)) > 0
+            ) AS current,
             (SELECT count(*)::int FROM document_versions WHERE document_id = d.id) AS version_count
        FROM documents d
        LEFT JOIN document_versions v ON v.id = d.current_version_id
@@ -129,7 +141,7 @@ documentsRouter.post("/", (req, res, next) => {
         userId,
       ]);
       if ((count.rows[0]?.n ?? 0) >= config.maxDocumentsPerUser) return { error: 429 as const };
-      const title = filename.replace(/\.[^.]+$/, "").trim() || filename;
+      const title = documentTitle(filename);
       const created = await client.query<{ id: string }>(
         "INSERT INTO documents (user_id, title) VALUES ($1, $2) RETURNING id",
         [userId, title],
