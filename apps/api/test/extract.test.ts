@@ -73,6 +73,16 @@ describe("other formats", () => {
     assert.deepEqual(rows(pages[0]!.units), ["Plan | Price", "Basic | $10", "Pro | $30"]);
   });
 
+  it("keeps DOCX tables as rows with a header", async () => {
+    const { pages } = await extract(await fixture("pricing-policy.docx"), "docx");
+    assert.deepEqual(rows(pages[0]!.units), [
+      "Plan | Monthly price | Seats",
+      "Starter | $29 | 3",
+      "Team | $99 | 15",
+      "Enterprise | Contact sales | Unlimited",
+    ]);
+  });
+
   it("rejects an empty text file", async () => {
     await assert.rejects(extract(Buffer.from("   \n\n"), "txt"));
   });

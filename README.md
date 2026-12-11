@@ -23,6 +23,12 @@ npm run dev                              # API on :4000, web on http://localhost
 The schema is created on startup. The first run downloads the 34 MB embedding model once.
 On macOS: `brew install postgresql@18 pgvector && brew services start postgresql@18 && createdb virallens`.
 
+**Tested on:** the assignment brief, generated fixtures with the hard table cases (wrapped cells,
+page-spanning tables, vertically centred labels, bullet lists), a DOCX with a table, and a
+150-page PDF with a near-identical table on every page. That one processed in about 16 s
+including the briefing, and *"What was the on-time rate at Warehouse 137 in Q3?"* was answered
+correctly with a citation to page 137.
+
 **Tests:** `npm test`. These are extraction tests on generated PDFs, plus integration tests against Postgres for privacy, versions and deletion. They make no model calls.
 
 Deployment is a Render Blueprint (`render.yaml`) plus a Neon database; see [docs/DEPLOY.md](docs/DEPLOY.md).
