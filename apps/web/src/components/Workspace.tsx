@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   ArrowUp,
   Check,
@@ -57,8 +56,16 @@ function normalizeTitle(name: string) {
   return name.replace(/\.[^.]+$/, "").replace(/[_\-\s]+/g, " ").trim().toLowerCase();
 }
 
+/**
+ * Leaves the workspace with a full page load rather than a client navigation. Next.js keeps
+ * visited pages alive (hidden) to preserve UI state, which would let the next person to sign
+ * in on this browser see the previous account's documents and chats. A full load discards it.
+ */
+function leaveToLogin() {
+  window.location.replace("/login");
+}
+
 export function Workspace() {
-  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [docsLoaded, setDocsLoaded] = useState(false);
@@ -91,10 +98,10 @@ export function Workspace() {
 
   const handleError = useCallback(
     (err: unknown) => {
-      if (err instanceof ApiError && err.status === 401) return router.replace("/login");
+      if (err instanceof ApiError && err.status === 401) return leaveToLogin();
       toast("error", "Something went wrong", err instanceof Error ? err.message : "Please try again.");
     },
-    [router, toast],
+    [toast],
   );
 
   const loadDocuments = useCallback(async () => {
@@ -124,8 +131,8 @@ export function Workspace() {
         void loadDocuments();
         void loadChats();
       })
-      .catch(() => router.replace("/login"));
-  }, [router, loadDocuments, loadChats]);
+      .catch(() => leaveToLogin());
+  }, [loadDocuments, loadChats]);
 
   // The document list shows processing status itself; only notify when it isn't on screen.
   const listOpenRef = useRef(false);
@@ -195,14 +202,14 @@ export function Workspace() {
       try {
         return await api.upload(file, documentId);
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) router.replace("/login");
+        if (err instanceof ApiError && err.status === 401) leaveToLogin();
         else toast("error", `Couldn't upload “${file.name}”`, err instanceof Error ? err.message : "Please try again.");
         return null;
       } finally {
         setPending((p) => p.filter((x) => x.key !== key));
       }
     },
-    [router, toast],
+    [toast],
   );
 
   const uploadFiles = useCallback(
@@ -332,7 +339,7 @@ export function Workspace() {
 
   async function logout() {
     await api.logout().catch(() => {});
-    router.replace("/login");
+    leaveToLogin();
   }
 
   if (!user) {

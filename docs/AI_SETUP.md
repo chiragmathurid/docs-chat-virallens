@@ -45,3 +45,8 @@ The first ingestion pipeline, on failure, pointed the document back at the last 
 ### 4. A UI patch for a prompt problem
 
 Answers sometimes echoed raw table rows ("Europe | 1,640 | 5.4% | 21") as cited text. The first fix collapsed such echoes in the renderer. On the next run, the model structured its answer differently and the collapse produced fragments ("Europe, Q3 2025: [1] for [2]."). **Caught** by screenshot review. It was reverted for a fix at the source: rows are given to the model with their caption and column names ("Q3 2025 revenue: Region: Europe; Revenue (USD thousands): 1,640; …"), which also makes the model less likely to mix up rows from similar tables.
+
+### 5. The previous account's documents survived sign-out on the client
+
+The server-side privacy checks were tested and correct. But this app uses Next.js Cache Components, which keeps visited pages alive (hidden) to preserve UI state. After one person signed out and another signed in on the same browser, the restored workspace showed the first account's documents and email until it refetched. **Caught** because of a smaller bug the user reported (the sign-in button still spinning after signing out, with the old password still filled in). Investigating that led to a test that signs in as Alice, uploads, signs out, signs in as Bob, and samples the screen every 20 ms. It showed Alice's document on Bob's screen. **Fix:** signing out (and any expired session) now leaves with a full page load, which discards all client state. The sign-in form also clears its password and spinner when hidden.
+

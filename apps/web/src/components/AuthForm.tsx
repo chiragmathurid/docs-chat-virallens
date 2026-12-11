@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { Logo } from "./Logo";
@@ -14,6 +14,17 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const isSignup = mode === "signup";
+
+  // Next.js keeps this page alive (hidden) after navigating to the app, so without a reset
+  // the spinner and the typed password would still be there after signing out. Clear them
+  // whenever the page is hidden; the email stays as a convenience.
+  useLayoutEffect(() => {
+    return () => {
+      setBusy(false);
+      setPassword("");
+      setError(null);
+    };
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
