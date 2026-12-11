@@ -14,15 +14,17 @@ const TARGET_CHARS = 1200;
  * Packs units into ~1200-character chunks.
  * - Chunks never cross a page boundary, so every citation maps to exactly one page.
  * - A chunk that starts mid-table repeats the table's header row, so a row like
- *   "Q3 | 1,200 | 4.5%" is never retrieved without its column names.
+ *   "Q3 | 1,200 | 4.5%" is never retrieved without its column names, including when the
+ *   table continues onto a new page.
  * - Consecutive prose chunks overlap by one sentence to keep context across the cut.
  */
 export function chunkPages(pages: ExtractedPage[]): Chunk[] {
   const chunks: Chunk[] = [];
   let heading: string | null = null;
+  // tableId → header row text. Kept across pages: a table can continue onto the next page.
+  const headers = new Map<number, string>();
 
   for (const { page, units } of pages) {
-    const headers = new Map<number, string>(); // tableId → header row text
     let lines: string[] = [];
     let size = 0;
     let chunkHeading = heading;
@@ -57,6 +59,14 @@ export function chunkPages(pages: ExtractedPage[]): Chunk[] {
             lines.push(header);
             size += header.length;
           }
+        }
+      }
+      // A page that opens mid-table (continued from the previous page) gets the header too.
+      if (lines.length === 0 && unit.kind === "row" && !unit.isHeader) {
+        const header = headers.get(unit.tableId);
+        if (header) {
+          lines.push(header);
+          size += header.length;
         }
       }
       lines.push(unit.text);

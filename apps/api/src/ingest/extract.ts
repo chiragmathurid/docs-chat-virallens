@@ -60,10 +60,21 @@ interface Item {
   fontSize: number;
 }
 
+interface Cell {
+  text: string;
+  x: number; // left edge
+}
+
 interface Line {
   y: number;
   fontSize: number;
-  cells: string[]; // text runs separated by wide horizontal gaps
+  cells: Cell[]; // text runs separated by wide horizontal gaps
+}
+
+/** A table that ended at the bottom of a page, so the next page can continue it. */
+interface OpenTable {
+  tableId: number;
+  columns: number;
 }
 
 async function extractPdf(data: Buffer): Promise<Extraction> {
@@ -71,7 +82,7 @@ async function extractPdf(data: Buffer): Promise<Extraction> {
   const warnings: string[] = [];
   const emptyPages: number[] = [];
   const pages: ExtractedPage[] = [];
-  let tableCounter = 0;
+  const state = { nextTableId: 1, open: null as OpenTable | null };
 
   items.forEach((pageItems, i) => {
     const pageNo = i + 1;
@@ -80,14 +91,13 @@ async function extractPdf(data: Buffer): Promise<Extraction> {
         .filter((it) => it.str.trim().length > 0)
         .map((it) => ({ str: it.str, x: it.x, y: it.y, width: it.width, fontSize: it.fontSize || 10 })),
     );
-    const charCount = lines.reduce((n, l) => n + l.cells.join("").length, 0);
+    const charCount = lines.reduce((n, l) => n + l.cells.reduce((m, c) => m + c.text.length, 0), 0);
     if (charCount < 20) {
       emptyPages.push(pageNo);
+      state.open = null;
       return;
     }
-    const { units, tables } = linesToUnits(lines, tableCounter);
-    tableCounter += tables;
-    pages.push({ page: pageNo, units });
+    pages.push({ page: pageNo, units: linesToUnits(lines, state) });
   });
 
   if (emptyPages.length === totalPages) {
@@ -123,75 +133,164 @@ function buildLines(items: Item[]): Line[] {
   return rows.map((row) => {
     row.sort((a, b) => a.x - b.x);
     const fontSize = Math.max(...row.map((r) => r.fontSize));
-    const cells: string[] = [];
-    let current = "";
-    let prevEnd: number | null = null;
+    const cells: Cell[] = [];
+    let current: Cell | null = null;
+    let prevEnd = 0;
     for (const it of row) {
-      const gap = prevEnd === null ? 0 : it.x - prevEnd;
-      if (prevEnd !== null && gap > Math.max(it.fontSize * 1.2, 8)) {
-        cells.push(current.trim());
-        current = it.str;
-      } else if (prevEnd !== null && gap > it.fontSize * 0.12 && !current.endsWith(" ") && !it.str.startsWith(" ")) {
-        current += " " + it.str;
+      const gap = it.x - prevEnd;
+      // Word spacing is ~0.25em; a gap over ~0.6em separates table columns.
+      if (!current || gap > it.fontSize * 0.6) {
+        if (current) cells.push(current);
+        current = { text: it.str, x: it.x };
+      } else if (gap > it.fontSize * 0.12 && !current.text.endsWith(" ") && !it.str.startsWith(" ")) {
+        current.text += " " + it.str;
       } else {
-        current += it.str;
+        current.text += it.str; // ligature fragments ("Paci" + "fi" + "c") join without a space
       }
       prevEnd = it.x + it.width;
     }
-    cells.push(current.trim());
-    return { y: row[0]!.y, fontSize, cells: cells.filter(Boolean).map(collapseSpaces) };
+    if (current) cells.push(current);
+    // A bullet glyph set apart from its text is list markup, not a table column.
+    if (cells.length > 1 && BULLET.test(cells[0]!.text)) {
+      const [, ...rest] = cells;
+      cells.length = 0;
+      cells.push({ text: rest.map((c) => c.text).join(" "), x: rest[0]!.x });
+    }
+    return {
+      y: row[0]!.y,
+      fontSize,
+      cells: cells.map((c) => ({ ...c, text: collapseSpaces(c.text) })).filter((c) => c.text),
+    };
   });
 }
+
+const BULLET = /^[•●▪◦‣∙·○■□–\-*]$/;
 
 function collapseSpaces(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
-function isTableRow(line: Line): boolean {
+function startsTable(line: Line): boolean {
   if (line.cells.length >= 3) return true;
   // Two cells: a label/value row ("Total  $1,200") rather than two prose columns.
-  return line.cells.length === 2 && line.cells.every((c) => c.length <= 40);
+  return line.cells.length === 2 && line.cells.every((c) => c.text.length <= 40);
+}
+
+/** Cluster cell left edges into column anchors. */
+function columnAnchors(lines: Line[]): number[] {
+  const xs = lines.flatMap((l) => l.cells.map((c) => c.x)).sort((a, b) => a - b);
+  const tol = (lines[0]?.fontSize ?? 10) * 0.8;
+  const anchors: number[] = [];
+  for (const x of xs) {
+    const last = anchors[anchors.length - 1];
+    if (last === undefined || x - last > tol) anchors.push(x);
+  }
+  return anchors;
+}
+
+function nearestAnchor(anchors: number[], x: number): number {
+  let best = 0;
+  for (let i = 0; i < anchors.length; i++) if (Math.abs(anchors[i]! - x) < Math.abs(anchors[best]! - x)) best = i;
+  return best;
+}
+
+function alignsTo(anchors: number[], line: Line, tol: number): boolean {
+  return line.cells.every((c) => anchors.some((a) => Math.abs(a - c.x) <= tol));
 }
 
 /**
- * Converts lines into units. Runs of 2+ table-like lines become table rows (cells joined
- * with " | "); everything else is merged into paragraphs and split into sentences.
+ * Finds the line index where a table starting at `start` ends (exclusive).
+ * A table continues through lines that look like rows, plus wrapped-cell continuation
+ * lines: tightly spaced lines whose cells start at the table's column edges.
  */
-function linesToUnits(lines: Line[], tableIdStart: number): { units: Unit[]; tables: number } {
+function tableEnd(lines: Line[], start: number): number {
+  let end = start + 1;
+  while (end < lines.length) {
+    const line = lines[end]!;
+    const prev = lines[end - 1]!;
+    const anchors = columnAnchors(lines.slice(start, end));
+    const tol = line.fontSize * 0.8;
+    const tight = prev.y - line.y <= line.fontSize * 1.35;
+    const rowLike = line.cells.length >= 2 && (startsTable(line) || alignsTo(anchors, line, tol));
+    const continuation = line.cells.length >= 1 && tight && alignsTo(anchors, line, tol);
+    // A row whose first cell is vertically centred starts with a lone cell in a later column.
+    const laterColumn =
+      line.cells.length === 1 && anchors.slice(1).some((a) => Math.abs(a - line.cells[0]!.x) <= tol) &&
+      line.cells[0]!.x > anchors[0]! + tol;
+    if (!rowLike && !continuation && !laterColumn) break;
+    end++;
+  }
+  return end;
+}
+
+/**
+ * Merges a table's visual lines into logical rows. Rows are told apart from wrapped
+ * lines by vertical spacing: lines inside a wrapped cell sit closer together than rows.
+ */
+function tableRows(lines: Line[]): string[][] {
+  // Header cells are often centred, so take column edges from the body rows when there are any.
+  const anchors = columnAnchors(lines.length > 2 ? lines.slice(1) : lines);
+  const deltas = lines.slice(1).map((l, i) => lines[i]!.y - l.y);
+  const minDelta = Math.min(...deltas);
+  const hasWraps = deltas.some((d) => d > minDelta * 1.3);
+  const rows: string[][] = [];
+  lines.forEach((line, i) => {
+    const newRow = i === 0 || !hasWraps || deltas[i - 1]! > minDelta * 1.2;
+    if (newRow) rows.push(anchors.map(() => ""));
+    const row = rows[rows.length - 1]!;
+    for (const cell of line.cells) {
+      const col = nearestAnchor(anchors, cell.x);
+      row[col] = row[col] ? `${row[col]} ${cell.text}` : cell.text;
+    }
+  });
+  // Drop columns that are empty in every row.
+  const keep = anchors.map((_, c) => rows.some((r) => r[c]));
+  return rows.map((r) => r.filter((_, c) => keep[c]));
+}
+
+/**
+ * Converts a page's lines into units: table rows (cells joined with " | ") and prose
+ * sentences. A table that begins at the very top of a page with the same number of
+ * columns as a table that ended the previous page is treated as its continuation, so
+ * its rows keep the original header.
+ */
+function linesToUnits(lines: Line[], state: { nextTableId: number; open: OpenTable | null }): Unit[] {
   const units: Unit[] = [];
   const sizes = lines.map((l) => l.fontSize).sort((a, b) => a - b);
   const bodySize = sizes[Math.floor(sizes.length / 2)] ?? 10;
-  let tables = 0;
   let paragraph = "";
   let prevY: number | null = null;
+  let endedWithTable = false;
 
   const flushParagraph = () => {
     for (const s of splitSentences(paragraph)) units.push({ kind: "text", text: s });
     paragraph = "";
   };
 
-  for (let i = 0; i < lines.length; i++) {
+  let i = 0;
+  while (i < lines.length) {
     const line = lines[i]!;
-    const tableLike = isTableRow(line);
-    const nextTableLike = i + 1 < lines.length && isTableRow(lines[i + 1]!);
-    const prevTableLike = i > 0 && isTableRow(lines[i - 1]!);
-
-    if (tableLike && (nextTableLike || prevTableLike)) {
+    const next = lines[i + 1];
+    const nextIsRow = next !== undefined && next.cells.length >= 2;
+    if (startsTable(line) && (nextIsRow || (i === 0 && state.open))) {
       flushParagraph();
-      const startsTable = !prevTableLike;
-      if (startsTable) tables++;
-      units.push({
-        kind: "row",
-        text: line.cells.join(" | "),
-        tableId: tableIdStart + tables,
-        isHeader: startsTable,
+      const end = tableEnd(lines, i);
+      const rows = tableRows(lines.slice(i, end));
+      const continues = i === 0 && state.open !== null && state.open.columns === rows[0]!.length;
+      const tableId = continues ? state.open!.tableId : state.nextTableId++;
+      rows.forEach((cells, r) => {
+        units.push({ kind: "row", text: cells.join(" | "), tableId, isHeader: !continues && r === 0 });
       });
-      prevY = line.y;
+      state.open = { tableId, columns: rows[0]!.length };
+      endedWithTable = end === lines.length;
+      prevY = lines[end - 1]!.y;
+      i = end;
       continue;
     }
 
-    const text = line.cells.join(" ");
-    const isHeading = line.fontSize >= bodySize * 1.15 && text.length < 120 && !/[.,;]$/.test(text);
+    endedWithTable = false;
+    const text = line.cells.map((c) => c.text).join(" ");
+    const isHeading = line.fontSize >= bodySize * 1.15 && text.length < 120 && !/[.,;:]$/.test(text);
     const bigGap = prevY !== null && prevY - line.y > line.fontSize * 1.8;
     if (isHeading) {
       flushParagraph();
@@ -201,9 +300,11 @@ function linesToUnits(lines: Line[], tableIdStart: number): { units: Unit[]; tab
       paragraph = joinLine(paragraph, text);
     }
     prevY = line.y;
+    i++;
   }
   flushParagraph();
-  return { units, tables };
+  if (!endedWithTable) state.open = null;
+  return units;
 }
 
 function joinLine(paragraph: string, line: string): string {
@@ -224,7 +325,8 @@ export function splitSentences(text: string): string[] {
     .split(/(?<=[.!?])\s+(?=["'(\[]?[A-Z0-9])/)
     .reduce<string[]>((acc, part) => {
       const prev = acc[acc.length - 1];
-      if (prev && /\b(?:e\.g|i\.e|etc|vs|No|Sec|Art|Inc|Ltd|Co|Mr|Mrs|Ms|Dr|St|approx|Fig)\.$/i.test(prev)) {
+      const abbreviation = /\b(?:e\.g|i\.e|etc|vs|No|Sec|Art|Inc|Ltd|Co|Mr|Mrs|Ms|Dr|St|approx|Fig)\.$/i;
+      if (prev && (abbreviation.test(prev) || /^(?:\d+\.)+$/.test(prev))) {
         acc[acc.length - 1] = `${prev} ${part}`;
       } else acc.push(part);
       return acc;
