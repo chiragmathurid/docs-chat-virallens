@@ -28,8 +28,10 @@ requirements, not aspirations: every change must keep them true.
 - `apps/web`: Next.js 16 (App Router) + Tailwind 4. This Next.js has breaking changes from older
   versions: read `apps/web/node_modules/next/dist/docs/` before using an API you're unsure of.
   The browser only calls `/api/*` on its own origin; `next.config.ts` rewrites to the API.
-- Claude model: `claude-opus-5-5` (in `config.ts`). Use the SDK, adaptive thinking (the default),
-  and `output_config.effort`. Thinking cannot be disabled on this model.
+- Claude models (in `config.ts`): `claude-sonnet-5-5` for answers, `claude-haiku-5-5` for briefings.
+  Use the SDK, adaptive thinking (the default),
+  and `output_config.effort`. Haiku 5.5 has no server-side refusal fallback: send `fallbacks` only
+  with Sonnet requests.
 
 ## Extraction (apps/api/src/ingest)
 

@@ -10,8 +10,10 @@ export const config = {
   jwtSecret: required("JWT_SECRET"),
   isProduction: process.env.NODE_ENV === "production",
 
-  // Claude Opus 5.5 answers questions and writes the per-document briefing.
-  answerModel: "claude-opus-5-5",
+  // Answers: Claude Sonnet 5.5, which handles citations, refusals and injected text well at half
+  // the cost of Opus. Briefings: Claude Haiku 5.5, a one-off structured summary per upload.
+  answerModel: "claude-sonnet-5-5",
+  briefingModel: "claude-haiku-5-5",
 
   // Upload limits. Anyone can sign up, so per-user caps bound cost and abuse.
   maxUploadBytes: 25 * 1024 * 1024,

@@ -54,7 +54,7 @@ Deployment is a Render Blueprint (`render.yaml`) plus a Neon database; see [docs
  Browser ──► Next.js (apps/web) ──/api/* rewrite──► Express API (apps/api) ──► Postgres + pgvector
                                                        │
                                                        ├─ in-process embeddings (bge-small, ONNX)
-                                                       └─ Claude Opus 5.5 (answers + briefings)
+                                                       └─ Claude Sonnet 5.5 (answers), Haiku 5.5 (briefings)
 ```
 
 The browser only talks to the Next.js origin, which forwards `/api/*` to Express. The session
@@ -86,7 +86,7 @@ cookie is first-party and httpOnly, and there's no CORS to get wrong.
 - **Local embeddings.** One fewer vendor sees your documents and one fewer API key. The trade-off is a smaller embedding model (bge-small) than hosted ones, which hybrid keyword search compensates for. It also needs about 300 MB of RAM on the API server.
 - **Exact vector search, no ANN index.** Each user's search scans only their own chunks, so results never depend on other tenants and filtering can't under-fill results, a known issue with approximate indexes plus `WHERE` filters. This is fine for thousands of documents per user. An HNSW index with iterative scans or per-tenant partitioning would come later.
 - **Postgres for everything,** including original files (`bytea`). Deleting a document is one transaction, with no file store left behind to forget. The trade-off is a size ceiling (25 MB per file), which is acceptable for a first version.
-- **One model, Claude Opus 5.5 at medium effort,** for both answers and briefings. Correctness matters more than cost here. Server-side refusal fallback is enabled, so a false-positive safety decline doesn't leave the user with nothing.
+- **Claude Sonnet 5.5 for answers, Haiku 5.5 for briefings.** Answers carry the product's promise (cite or refuse, ignore injected instructions), and Sonnet held up on every test question at half the price of Opus. Briefings are a one-off structured summary per upload, which Haiku does well at a fraction of the cost. Switching answers to Opus is a one-line change in `config.ts` if a harder document set needs it. Server-side refusal fallback is enabled for answers, so a false-positive safety decline doesn't leave the user with nothing.
 - **No RAG framework.** The core of this product is control over chunk boundaries, block granularity and citation mapping. A framework would hide exactly the parts that needed custom work.
 
 ## What I chose not to build (and why)
@@ -104,7 +104,7 @@ cookie is first-party and httpOnly, and there's no CORS to get wrong.
 2. **Extraction errors are invisible to the user.** If a table is misread, a correctly cited answer will faithfully quote the wrong cell. Layouts unlike anything tested (merged cells, rotated tables, multi-column pages) are the likely failure points. The "open original at page N" link is the safety net.
 3. **Prompt injection is mitigated, not solved.** Documents are marked untrusted, instructions aimed at AI are flagged at upload, and the model has no tools that could take actions. A cleverly written document could still skew an answer's framing.
 4. **"Deleted" has limits outside the app.** Rows are deleted immediately, but Postgres reclaims space at vacuum time, the database provider's point-in-time backups keep data for their retention window, and text sent to the Claude API is handled under Anthropic's API data retention policy. A production launch needs these windows documented and shortened where possible.
-5. **Cost and abuse with open sign-up.** Every question is an Opus call, and any account can upload. There are per-user caps (100 documents, 25 MB per file, 60 questions an hour) and auth rate limits, but no email verification or billing.
+5. **Cost and abuse with open sign-up.** Every question is a Sonnet call, and any account can upload. There are per-user caps (100 documents, 25 MB per file, 60 questions an hour) and auth rate limits, but no email verification or billing.
 6. **Single-process ingestion.** The queue lives in memory, with a resume on restart. A burst of large PDFs queues behind each other, and scaling to several API instances needs a real job queue.
 
 ---
