@@ -9,6 +9,9 @@ import { retrieve } from "../retrieval.js";
 
 export const chatsRouter = Router();
 
+const STALE_ANSWER_TEXT =
+  "(Earlier answer omitted: it was based on a document version that has since been replaced. Do not rely on it.)";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 chatsRouter.get("/", async (req, res) => {
@@ -112,10 +115,16 @@ chatsRouter.post("/:id/messages", askLimiter, async (req, res) => {
   if (chat.rowCount === 0) return void res.status(404).json({ error: "Chat not found" });
 
   // Earlier turns of this chat give the model conversational context (text only, no sources).
-  const prior = await pool.query<{ role: "user" | "assistant"; content: string; status: string }>(
-    `SELECT role, content, status FROM (
-       SELECT role, content, status, created_at FROM messages
-        WHERE chat_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT 8) t
+  // An earlier answer drawn from a version that is no longer current is NOT replayed:
+  // its text would carry the old version's facts into the new answer.
+  const prior = await pool.query<{ role: "user" | "assistant"; content: string; status: string; stale: boolean }>(
+    `SELECT role, content, status, stale FROM (
+       SELECT m.role, m.content, m.status, m.created_at,
+              EXISTS (SELECT 1 FROM unnest(m.context_version_ids) AS vid
+                       WHERE NOT EXISTS (SELECT 1 FROM documents d
+                                          WHERE d.current_version_id = vid AND d.user_id = $2)) AS stale
+         FROM messages m
+        WHERE m.chat_id = $1 AND m.user_id = $2 ORDER BY m.created_at DESC LIMIT 8) t
       ORDER BY created_at`,
     [chatId, userId],
   );
@@ -159,7 +168,14 @@ chatsRouter.post("/:id/messages", askLimiter, async (req, res) => {
       .filter((m) => m.status !== "redacted" && m.status !== "error")
       .map((m) => ({
         role: m.role,
-        content: m.role === "assistant" && m.status === "not_found" ? NOT_FOUND_TEXT : m.content,
+        content:
+          m.role !== "assistant"
+            ? m.content
+            : m.stale
+              ? STALE_ANSWER_TEXT
+              : m.status === "not_found"
+                ? NOT_FOUND_TEXT
+                : m.content,
       }))
       .filter((m) => m.content.trim().length > 0);
     // Drop a dangling user turn so roles alternate (user, assistant, ...).
