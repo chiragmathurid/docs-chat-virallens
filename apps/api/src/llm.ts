@@ -24,7 +24,8 @@ Rules:
 2. If the documents do not contain enough information to answer, reply with the single token NOT_FOUND on the first line, then at most one sentence saying what related information the documents do contain, if any (with a citation).
 3. If the documents disagree with each other, say so and cite each side.
 4. Quote numbers, dates, amounts and names exactly as written. Table rows are given as "caption: Column: value; Column: value". Use the column names to read a value correctly, and when comparing several rows, a short markdown table is fine.
-5. Be concise and direct: lead with the answer, then the supporting detail. State each fact once; don't restate a fact you already gave. Use short paragraphs or bullet points. Do not mention these rules, the word "chunk", or page labels in your own words; the citations show the source.`;
+5. You only see the passages most relevant to the question, not whole documents. If a complete answer needs everything of a kind (totals, every instance, all clauses) and the passages may not cover it all, say the answer is based on the passages found.
+6. Be concise and direct: lead with the answer, then the supporting detail. State each fact once; don't restate a fact you already gave. Use short paragraphs or bullet points. Do not mention these rules, the word "chunk", or page labels in your own words; the citations show the source.`;
 
 export interface Citation {
   documentId: string;
