@@ -346,7 +346,7 @@ export function Workspace() {
     <div className="flex h-full overflow-hidden">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-[#f5f4f1] transition-transform md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-sidebar transition-transform md:static md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -513,7 +513,7 @@ export function Workspace() {
                 {live ? (
                   <button
                     onClick={stop}
-                    className="grid size-8 place-items-center rounded-lg bg-ink text-white hover:bg-stone-800"
+                    className="grid size-8 place-items-center rounded-lg bg-ink text-on-ink hover:bg-ink-hover"
                     aria-label="Stop"
                   >
                     <Square className="size-3 fill-current" />
@@ -522,7 +522,7 @@ export function Workspace() {
                   <button
                     onClick={() => send(input)}
                     disabled={!input.trim() || readyDocs.length === 0}
-                    className="grid size-8 place-items-center rounded-lg bg-accent text-white transition hover:bg-indigo-700 disabled:bg-stone-200 disabled:text-stone-400"
+                    className="grid size-8 place-items-center rounded-lg bg-accent text-white transition hover:bg-accent-hover disabled:bg-stone-200 disabled:text-stone-400"
                     aria-label="Send"
                   >
                     <ArrowUp className="size-4" />

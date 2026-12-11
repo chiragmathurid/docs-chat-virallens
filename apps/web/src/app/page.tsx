@@ -44,7 +44,7 @@ export default function Home() {
           <Link href="/login" className="rounded-lg px-3 py-2 text-muted hover:text-ink">
             Sign in
           </Link>
-          <Link href="/signup" className="rounded-lg bg-ink px-4 py-2 font-medium text-white hover:bg-stone-800">
+          <Link href="/signup" className="rounded-lg bg-ink px-4 py-2 font-medium text-on-ink hover:bg-ink-hover">
             Get started
           </Link>
         </nav>
@@ -65,7 +65,7 @@ export default function Home() {
           <div className="mt-9 flex justify-center gap-3">
             <Link
               href="/signup"
-              className="rounded-xl bg-accent px-6 py-3 font-medium text-white shadow-sm shadow-indigo-200 hover:bg-indigo-700"
+              className="rounded-xl bg-accent px-6 py-3 font-medium text-white shadow-sm shadow-accent/20 hover:bg-accent-hover"
             >
               Create a free account
             </Link>
@@ -97,9 +97,9 @@ export default function Home() {
 /** A static illustration of what a cited answer looks like. */
 function AnswerPreview() {
   return (
-    <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface p-2 shadow-xl shadow-stone-200/60">
+    <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface p-2 shadow-xl shadow-black/5">
       <div className="rounded-xl bg-canvas p-6">
-        <div className="ml-auto w-fit max-w-md rounded-2xl rounded-br-md bg-ink px-4 py-2.5 text-sm text-white">
+        <div className="ml-auto w-fit max-w-md rounded-2xl rounded-br-md bg-ink px-4 py-2.5 text-sm text-on-ink">
           What&apos;s the notice period if I want to terminate the contract?
         </div>
         <div className="mt-5 max-w-xl text-[15px] leading-7">

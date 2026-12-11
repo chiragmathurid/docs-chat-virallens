@@ -23,14 +23,19 @@
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 
-  --color-canvas: #fbfaf8;
-  --color-surface: #ffffff;
-  --color-ink: #1c1917;
-  --color-muted: #78716c;
-  --color-line: #e7e5e4;
-  --color-accent: #4f46e5;
-  --color-accent-soft: #eef2ff;
-  --color-mark: #fef3c7;
+  /* Theme tokens: values live in :root below and switch with the system theme. */
+  --color-canvas: var(--canvas);
+  --color-sidebar: var(--sidebar);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-hover: var(--ink-hover);
+  --color-on-ink: var(--on-ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-mark: var(--mark);
 
   --animate-fade-in: fade-in 0.25s ease-out both;
   --animate-slide-in: slide-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -54,6 +59,78 @@
       opacity: 1;
       transform: none;
     }
+  }
+}
+
+/* The app follows the operating system's light/dark setting. */
+:root {
+  color-scheme: light dark;
+  --canvas: #fbfaf8;
+  --sidebar: #f5f4f1;
+  --surface: #ffffff;
+  --ink: #1c1917;
+  --ink-hover: #292524;
+  --on-ink: #ffffff;
+  --muted: #78716c;
+  --line: #e7e5e4;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef2ff;
+  --mark: #fef3c7;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #141210;
+    --sidebar: #181614;
+    --surface: #1d1b19;
+    --ink: #ecebe9;
+    --ink-hover: #d6d3d1;
+    --on-ink: #1c1917;
+    --muted: #a8a29e;
+    --line: #2f2c29;
+    --accent: #7c83ff;
+    --accent-hover: #6a71f5;
+    --accent-soft: #23214a;
+    --mark: #4a3b12;
+
+    /* Palette colors used directly in components, remapped for dark backgrounds:
+       light tints become dark tints, dark text shades become light ones. */
+    --color-stone-50: #1f1d1b;
+    --color-stone-100: #292624;
+    --color-stone-200: #3a3633;
+    --color-stone-300: #4a4542;
+    --color-stone-400: #78716c;
+    --color-stone-500: #a8a29e;
+    --color-stone-600: #bdb7b2;
+    --color-stone-700: #d6d3d1;
+    --color-stone-800: #e7e5e4;
+    --color-stone-900: #f5f5f4;
+
+    --color-red-50: #2a1515;
+    --color-red-100: #3b1a1a;
+    --color-red-200: #5c2626;
+    --color-red-600: #e5484d;
+    --color-red-700: #fca5a5;
+    --color-red-800: #fecaca;
+    --color-red-950: #fee2e2;
+
+    --color-amber-50: #2a2110;
+    --color-amber-100: #3a2d12;
+    --color-amber-200: #5a4515;
+    --color-amber-700: #fcd34d;
+    --color-amber-800: #fde68a;
+    --color-amber-900: #fef3c7;
+    --color-amber-950: #fffbeb;
+
+    --color-indigo-50: #1e1b3a;
+    --color-indigo-200: #2b2860;
+    --color-indigo-700: #a5b4fc;
+    --color-indigo-950: #e0e7ff;
+
+    --color-emerald-50: #0f2a20;
+    --color-emerald-600: #34d399;
+    --color-emerald-700: #6ee7b7;
   }
 }
 
@@ -113,12 +190,12 @@ body {
 .prose-answer code {
   font-family: var(--font-geist-mono);
   font-size: 0.85em;
-  background: #f5f5f4;
+  background: var(--color-stone-100);
   padding: 0.1rem 0.3rem;
   border-radius: 0.25rem;
 }
 
 .thin-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #d6d3d1 transparent;
+  scrollbar-color: var(--color-stone-300) transparent;
 }

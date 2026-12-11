@@ -72,7 +72,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <button
             type="submit"
             disabled={busy}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-ink py-2.5 text-sm font-medium text-white hover:bg-stone-800 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-ink py-2.5 text-sm font-medium text-on-ink hover:bg-ink-hover disabled:opacity-60"
           >
             {busy && <Loader2 className="size-4 animate-spin" />}
             {isSignup ? "Create account" : "Sign in"}

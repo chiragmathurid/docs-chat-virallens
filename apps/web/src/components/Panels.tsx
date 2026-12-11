@@ -272,7 +272,7 @@ export function DocumentPanel({
                   never follows it, but you should know it&apos;s there:
                   <ul className="mt-2 space-y-1">
                     {b.embedded_instructions.map((q) => (
-                      <li key={q} className="rounded bg-white/70 px-2 py-1 font-mono text-xs">
+                      <li key={q} className="rounded bg-surface/70 px-2 py-1 font-mono text-xs">
                         &ldquo;{q}&rdquo;
                       </li>
                     ))}
@@ -417,7 +417,7 @@ export function SourcePanel({
           href={api.fileUrl(citation.documentId, citation.versionId, citation.page)}
           target="_blank"
           rel="noreferrer"
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-stone-800"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-on-ink hover:bg-ink-hover"
         >
           <ExternalLink className="size-4" />
           {citation.page ? `Open the original at page ${citation.page}` : "Open the original"}

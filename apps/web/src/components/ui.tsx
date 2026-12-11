@@ -27,7 +27,7 @@ export function Modal({
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-stone-900/30 p-4 backdrop-blur-[2px]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
         ref={ref}
         role="dialog"
@@ -50,9 +50,9 @@ export function Button({
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" | "ghost" }) {
   const styles = {
-    primary: "bg-ink text-white hover:bg-stone-800",
+    primary: "bg-ink text-on-ink hover:bg-ink-hover",
     secondary: "border border-line bg-surface hover:bg-stone-50",
-    danger: "bg-red-600 text-white hover:bg-red-700",
+    danger: "bg-red-600 text-white hover:bg-red-600/90",
     ghost: "text-muted hover:bg-stone-100 hover:text-ink",
   }[variant];
   return (
