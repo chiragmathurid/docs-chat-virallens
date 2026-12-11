@@ -52,7 +52,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <form onSubmit={submit} className="mt-6 space-y-4">
           <label className="block">
             <span className="text-sm font-medium">Email</span>
+            {/* Password managers (DuckDuckGo, 1Password, ...) tag login fields before React loads. */}
             <input
+              suppressHydrationWarning
               type="email"
               required
               autoComplete="email"
@@ -65,6 +67,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <label className="block">
             <span className="text-sm font-medium">Password</span>
             <input
+              suppressHydrationWarning
               type="password"
               required
               minLength={8}
