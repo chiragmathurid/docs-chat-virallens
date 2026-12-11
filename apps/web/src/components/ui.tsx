@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { VersionStatus } from "@/lib/api";
 
 export function Modal({
@@ -60,34 +60,6 @@ export function Button({
       {...props}
       className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
     />
-  );
-}
-
-export interface Toast {
-  id: number;
-  kind: "success" | "error" | "info";
-  text: string;
-}
-
-export function Toasts({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number) => void }) {
-  return (
-    <div className="pointer-events-none fixed inset-x-4 bottom-28 z-50 flex flex-col gap-2 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-4 sm:w-full sm:max-w-sm">
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          role="status"
-          className="pointer-events-auto flex animate-fade-in items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm shadow-lg"
-        >
-          {t.kind === "success" && <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />}
-          {t.kind === "error" && <XCircle className="mt-0.5 size-4 shrink-0 text-red-600" />}
-          {t.kind === "info" && <Info className="mt-0.5 size-4 shrink-0 text-accent" />}
-          <span className="flex-1">{t.text}</span>
-          <button onClick={() => dismiss(t.id)} className="text-muted hover:text-ink" aria-label="Dismiss">
-            <X className="size-4" />
-          </button>
-        </div>
-      ))}
-    </div>
   );
 }
 
