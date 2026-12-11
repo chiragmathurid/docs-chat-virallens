@@ -1,0 +1,13 @@
+{
+  "name": "virallens-docs",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && npm --prefix apps/api install && npm --prefix apps/web install",
+    "dev": "concurrently -n api,web -c blue,green \"npm --prefix apps/api run dev\" \"npm --prefix apps/web run dev\"",
+    "typecheck": "npm --prefix apps/api run typecheck && npm --prefix apps/web exec tsc -- --noEmit",
+    "test": "npm --prefix apps/api test"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
