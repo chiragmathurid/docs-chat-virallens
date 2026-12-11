@@ -31,7 +31,7 @@ correctly with a citation to page 137.
 
 **Tests:** `npm test`. These are extraction tests on generated PDFs, plus integration tests against Postgres for privacy, versions and deletion. They make no model calls.
 
-Deployment is a Render Blueprint (`render.yaml`) plus a Neon database; see [docs/DEPLOY.md](docs/DEPLOY.md).
+Deployment: Neon (database), Render free plan (API, `render.yaml`) and Vercel (web app); see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ---
 
@@ -121,6 +121,6 @@ apps/api     Express API: auth, ingestion, retrieval, answering (TypeScript)
   src/llm.ts   answer streaming with citations, document briefings, prompts
   test/        extraction tests (fixture PDFs + generator) and API integration tests
 apps/web     Next.js + Tailwind app: landing, auth, workspace
-render.yaml  deployment blueprint
+render.yaml  Render blueprint for the API
 docs/        AI setup, deployment checklist, demo script
 ```

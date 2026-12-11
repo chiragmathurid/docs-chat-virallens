@@ -1,39 +1,59 @@
 # Deploying
 
-The setup is a Neon database (Postgres with pgvector) and two Render web services from `render.yaml`. It takes about 20 minutes.
+Three free services:
+
+| Piece | Service | Plan |
+|---|---|---|
+| Database (Postgres + pgvector) | Neon | Free |
+| API (`apps/api`) | Render, from `render.yaml` | Free (512 MB, sleeps after 15 min idle) |
+| Web app (`apps/web`) | Vercel | Hobby (free) |
+
+The browser only talks to the Vercel site; Next.js forwards `/api/*` to the Render API
+(`API_URL`), so the session cookie stays first-party.
 
 ## 1. Database (Neon)
 
-1. Create a free project at neon.tech (Postgres 17 or newer).
-2. Copy the **connection string** (it ends in `?sslmode=require`).
-   The app creates the `vector` extension and all tables itself on first start.
+1. Create a project at neon.tech (Postgres 17 or newer, any region close to the Render region).
+2. Copy the **connection string** (it ends in `?sslmode=require`). Keep it out of the repo and chat.
+   The API creates the `vector` extension and all tables on its first start.
 
-## 2. Push the repo to GitHub
+## 2. API (Render)
+
+1. render.com → **New → Blueprint** → connect GitHub and pick this repository. Render reads `render.yaml`.
+2. When prompted, paste `DATABASE_URL` (the Neon string) and `ANTHROPIC_API_KEY`.
+   `JWT_SECRET` is generated for you.
+3. Deploy. The build compiles TypeScript and downloads the embedding model (a few minutes).
+4. Copy the service URL, e.g. `https://sourced-api.onrender.com`, and check
+   `https://<that URL>/api/health` returns `{"ok":true}`.
+
+## 3. Web app (Vercel)
+
+From `apps/web`, with the Vercel CLI signed in:
 
 ```bash
-git remote add origin git@github.com:<you>/<repo>.git
-git push -u origin main
+vercel deploy --prod --yes \
+  --build-env API_URL=https://sourced-api.onrender.com \
+  --env API_URL=https://sourced-api.onrender.com
 ```
 
-## 3. Render Blueprint
+`API_URL` is read at build time (the rewrite is compiled in), so redeploy the web app if the API
+URL changes.
 
-1. On render.com: **New → Blueprint** → pick the repo. Render reads `render.yaml`.
-2. When prompted, set:
-   - `sourced-api` → `DATABASE_URL` = the Neon connection string; `ANTHROPIC_API_KEY` = your key.
-   - `sourced-web` → `API_URL` = the API's public URL, e.g. `https://sourced-api.onrender.com`
-     (shown on the sourced-api page once it's created; if you don't have it yet, set it after the
-     first deploy and **redeploy sourced-web**, because the value is read at build time).
-3. Deploy. The API build downloads the embedding model, and the first deploy takes a few minutes.
-4. Check `https://<api>/api/health` returns `{"ok":true}`, then open the web URL and sign up.
+## How the free plan's sleep is handled
 
-**Plan:** `render.yaml` uses the `starter` plan so the service doesn't sleep. On `free`,
-the API sleeps after 15 minutes idle, so a reviewer's first click would wait about a minute.
-The API needs about 512 MB of RAM (the in-process embedding model).
+The API sleeps after 15 minutes without traffic and takes up to a minute to wake. Every page of
+the web app pings `/api/health` as soon as it loads, so the API starts booting while the visitor
+reads the landing page. If someone signs in before it's up, the button shows
+"Starting the server…" and signs them in when it answers; the workspace shows the same message
+instead of signing them out.
+
+Memory: peak usage ingesting a 150-page PDF is about 380 MB (single-threaded embeddings without
+the ONNX memory arena, batches of 4, a 256 MB JS heap cap, and compiled JavaScript instead of tsx).
 
 ## Troubleshooting
 
-- **401 on every request after signing in:** `NODE_ENV=production` makes the cookie `Secure`,
-  so the web app must be served over HTTPS (Render URLs are).
-- **Upload stuck on "Processing":** check the sourced-api logs. A restart re-queues pending uploads.
-- **`extension "vector" is not available`:** the database doesn't ship pgvector; use Neon,
-  or a Postgres with pgvector installed.
+- **401 on every request after signing in:** in production the cookie is `Secure`, so the site
+  must be served over HTTPS (Vercel and Render URLs are).
+- **Upload stuck on "Processing":** check the Render logs. A restart re-queues pending uploads.
+  On the free plan a large PDF takes longer to read (the instance has a fraction of a CPU).
+- **`extension "vector" is not available`:** the database doesn't ship pgvector; use Neon.
