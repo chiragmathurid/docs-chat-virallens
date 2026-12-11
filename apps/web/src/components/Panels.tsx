@@ -111,7 +111,7 @@ export function LibraryPanel({
         {documents.length === 0 && pending.length === 0 ? (
           <p className="px-2 py-6 text-center text-sm text-muted">No documents yet.</p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="flex flex-col gap-2">
             {pending.map((f) => (
               <li key={f.key} className="animate-fade-in rounded-xl border border-dashed border-line bg-surface p-3">
                 <div className="flex items-start gap-2.5">
@@ -128,7 +128,7 @@ export function LibraryPanel({
               <li key={d.id}>
                 <button
                   onClick={() => onOpen(d.id)}
-                  className="w-full rounded-xl border border-line bg-surface p-3 text-left transition hover:border-stone-300 hover:shadow-sm"
+                  className="block w-full rounded-xl border border-line bg-surface p-3 text-left transition hover:border-stone-300 hover:shadow-sm"
                 >
                   <div className="flex items-start gap-2.5">
                     <FileText className="mt-0.5 size-4 shrink-0 text-muted" />
