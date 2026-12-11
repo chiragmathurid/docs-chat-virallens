@@ -67,6 +67,7 @@ export function Workspace() {
   const [live, setLive] = useState<Live | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [panelRefresh, setPanelRefresh] = useState(0);
+  const documentsOpen = panel?.kind === "library" || panel?.kind === "document";
   const [scope, setScope] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -365,10 +366,14 @@ export function Workspace() {
           </button>
           <button
             onClick={() => {
-              setPanel({ kind: "library" });
+              // Toggle: closes the documents panel (list or a document) if it's open.
+              setPanel(documentsOpen ? null : { kind: "library" });
               setSidebarOpen(false);
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-stone-700 hover:bg-stone-200/60"
+            aria-pressed={documentsOpen}
+            className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm transition ${
+              documentsOpen ? "bg-stone-200/80 font-medium text-ink" : "text-stone-700 hover:bg-stone-200/60"
+            }`}
           >
             <Files className="size-4" /> Documents
             <span className="ml-auto text-xs text-muted">{documents.length}</span>
