@@ -249,23 +249,12 @@ export function Workspace() {
     if (!c) return;
     try {
       if (c.kind === "deleteDoc") {
-        const { redactedAnswers } = await api.deleteDocument(c.doc.id);
+        // No notification: the document leaves the list, and affected answers show as removed.
+        await api.deleteDocument(c.doc.id);
         setScope((s) => s.filter((id) => id !== c.doc.id));
         setPanel({ kind: "library" });
-        toast(
-          "success",
-          `Deleted “${c.doc.title}”`,
-          redactedAnswers
-            ? `Also removed ${redactedAnswers} chat answer${redactedAnswers > 1 ? "s" : ""} that used it.`
-            : "The file and everything taken from it are gone.",
-        );
       } else if (c.kind === "deleteVersion") {
-        const { redactedAnswers } = await api.deleteVersion(c.doc.id, c.versionId);
-        toast(
-          "success",
-          `Deleted version ${c.versionNo}`,
-          redactedAnswers ? `Also removed ${redactedAnswers} chat answer${redactedAnswers > 1 ? "s" : ""} that used it.` : undefined,
-        );
+        await api.deleteVersion(c.doc.id, c.versionId);
         setPanelRefresh((n) => n + 1);
       } else {
         await api.deleteChat(c.chat.id);

@@ -21,8 +21,8 @@ agreement with a planted AI instruction) plus one real document of your own.
 6. **New version** (30s): edit a value in a text file, upload it with the same name, and choose
    **Replace with new version**. Ask again: new value. Point at the older answer's
    *"sources replaced"* warning.
-7. **Delete** (15s): delete the document. The toast says *"Removed N answers that used it"*, and
-   those answers in the chat now say they were removed.
+7. **Delete** (15s): delete the document. It leaves the list, and the chat answers that used it now
+   say they were removed because a document they used was deleted.
 
 ## Part 2: the decision I'd defend hardest (about 1.5 minutes)
 
