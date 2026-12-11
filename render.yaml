@@ -1,14 +1,16 @@
-# Render Blueprint: deploys the API and the web app. The database is external (Neon,
-# Postgres with pgvector); paste its connection string as DATABASE_URL when prompted.
+# Render Blueprint for the API. The web app is deployed separately (Vercel), and the
+# database is Neon (Postgres with pgvector): paste its connection string as DATABASE_URL.
 services:
   - type: web
     name: sourced-api
     runtime: node
     rootDir: apps/api
-    # "starter" keeps the instance warm; on "free" it sleeps after 15 minutes idle
-    # and the first request then takes about a minute.
-    plan: starter
-    buildCommand: npm ci && npm run prefetch-model
+    # Free plan: 512 MB RAM, sleeps after 15 minutes idle. The web app wakes it on page
+    # load and waits for it, so the first visit after a pause takes up to a minute.
+    plan: free
+    # TypeScript is compiled ahead of time (running through tsx cost ~100 MB more), and the
+    # embedding model is downloaded during the build rather than on the first request.
+    buildCommand: npm ci --include=dev && npm run build && npm run prefetch-model
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -21,17 +23,4 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: ANTHROPIC_API_KEY
-        sync: false
-
-  - type: web
-    name: sourced-web
-    runtime: node
-    rootDir: apps/web
-    plan: starter
-    buildCommand: npm ci && npm run build
-    startCommand: npm start
-    envVars:
-      # The public URL of sourced-api, e.g. https://sourced-api.onrender.com
-      # (read at build time: redeploy the web service after changing it).
-      - key: API_URL
         sync: false

@@ -15,7 +15,12 @@ if (process.env.MODEL_CACHE_DIR) env.cacheDir = process.env.MODEL_CACHE_DIR;
 let extractorPromise: Promise<FeatureExtractionPipeline> | null = null;
 
 function extractor(): Promise<FeatureExtractionPipeline> {
-  extractorPromise ??= pipeline("feature-extraction", MODEL, { dtype: "q8" }).catch((err) => {
+  extractorPromise ??= pipeline("feature-extraction", MODEL, {
+    dtype: "q8",
+    // Small hosts (512 MB, a fraction of a CPU): one thread and no ONNX memory arena keep
+    // peak memory ~100 MB lower, at no real cost in speed on a single shared core.
+    session_options: { intraOpNumThreads: 1, interOpNumThreads: 1, enableCpuMemArena: false },
+  }).catch((err) => {
     extractorPromise = null; // allow a retry on the next call
     throw err;
   }) as Promise<FeatureExtractionPipeline>;
@@ -33,7 +38,7 @@ async function embed(texts: string[]): Promise<number[][]> {
   return output.tolist() as number[][];
 }
 
-export async function embedPassages(texts: string[], batchSize = 16): Promise<number[][]> {
+export async function embedPassages(texts: string[], batchSize = 4): Promise<number[][]> {
   const vectors: number[][] = [];
   for (let i = 0; i < texts.length; i += batchSize) {
     vectors.push(...(await embed(texts.slice(i, i + batchSize))));

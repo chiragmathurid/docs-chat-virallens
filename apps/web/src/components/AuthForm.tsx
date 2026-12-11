@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, isServerWaking, waitForServer } from "@/lib/api";
 import { Logo } from "./Logo";
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -13,6 +13,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [waking, setWaking] = useState(false);
   const isSignup = mode === "signup";
 
   // Next.js keeps this page alive (hidden) after navigating to the app, so without a reset
@@ -21,6 +22,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   useLayoutEffect(() => {
     return () => {
       setBusy(false);
+      setWaking(false);
       setPassword("");
       setError(null);
     };
@@ -30,12 +32,23 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     e.preventDefault();
     setError(null);
     setBusy(true);
+    const attempt = () => (isSignup ? api.signup(email, password) : api.login(email, password));
     try {
-      await (isSignup ? api.signup(email, password) : api.login(email, password));
+      try {
+        await attempt();
+      } catch (err) {
+        if (!isServerWaking(err)) throw err;
+        // Free hosting: the API was asleep. Wait for it to boot, then try once more.
+        setWaking(true);
+        await waitForServer();
+        await attempt();
+      }
       router.replace("/app");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
       setBusy(false);
+    } finally {
+      setWaking(false);
     }
   }
 
@@ -89,8 +102,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-ink py-2.5 text-sm font-medium text-on-ink hover:bg-ink-hover disabled:opacity-60"
           >
             {busy && <Loader2 className="size-4 animate-spin" />}
-            {isSignup ? "Create account" : "Sign in"}
+            {waking ? "Starting the server…" : isSignup ? "Create account" : "Sign in"}
           </button>
+          {waking && (
+            <p className="text-center text-xs text-muted" role="status">
+              The server sleeps when nobody is using it. Waking it takes up to a minute; you&apos;ll be signed in
+              automatically.
+            </p>
+          )}
         </form>
       </div>
       <p className="mt-6 text-sm text-muted">

@@ -94,9 +94,40 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    /** True when the API itself answered (its errors always carry a JSON message). */
+    public fromApi = false,
   ) {
     super(message);
   }
+}
+
+/**
+ * On free hosting the API sleeps when idle and takes up to a minute to wake. While it
+ * boots, the proxy answers 502/503/504 or the connection fails (status 0).
+ */
+export function isServerWaking(err: unknown): boolean {
+  // A 5xx without the API's own error message came from the proxy in front of it.
+  return err instanceof ApiError && !err.fromApi && (err.status === 0 || err.status >= 500);
+}
+
+/** Starts waking the API without waiting for it (called as soon as a page loads). */
+export function wakeServer(): void {
+  fetch("/api/health", { cache: "no-store" }).catch(() => {});
+}
+
+/** Resolves once the API answers its health check, or rejects after `timeoutMs`. */
+export async function waitForServer(timeoutMs = 120_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      if (res.ok) return;
+    } catch {
+      // still booting
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  throw new ApiError("The server is taking too long to start. Please try again in a minute.", 503);
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -109,7 +140,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status);
+  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status, typeof data.error === "string");
   return data as T;
 }
 

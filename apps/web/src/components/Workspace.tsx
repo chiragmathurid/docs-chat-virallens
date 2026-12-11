@@ -20,6 +20,8 @@ import {
   api,
   ApiError,
   ask,
+  isServerWaking,
+  waitForServer,
   type ChatSummary,
   type DocumentDetail,
   type DocumentSummary,
@@ -85,6 +87,7 @@ export function Workspace() {
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [versionPrompt, setVersionPrompt] = useState<{ file: File; doc: DocumentSummary; rest: File[] } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [waking, setWaking] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -124,14 +127,38 @@ export function Workspace() {
 
   // Session check and initial load.
   useEffect(() => {
-    api
-      .me()
-      .then(({ user }) => {
+    let cancelled = false;
+    const start = async () => {
+      try {
+        const { user } = await api.me();
+        if (cancelled) return;
         setUser(user);
         void loadDocuments();
         void loadChats();
-      })
-      .catch(() => leaveToLogin());
+      } catch (err) {
+        if (cancelled) return;
+        if (!isServerWaking(err)) return leaveToLogin();
+        // Free hosting: the API is asleep. Show a waiting screen and try again once it's up.
+        setWaking(true);
+        try {
+          await waitForServer();
+        } catch {
+          // fall through to one more attempt, which signs out if it still fails
+        }
+        if (cancelled) return;
+        setWaking(false);
+        api.me().then(({ user }) => {
+          if (cancelled) return;
+          setUser(user);
+          void loadDocuments();
+          void loadChats();
+        }, leaveToLogin);
+      }
+    };
+    void start();
+    return () => {
+      cancelled = true;
+    };
   }, [loadDocuments, loadChats]);
 
   // The document list shows processing status itself; only notify when it isn't on screen.
@@ -344,8 +371,18 @@ export function Workspace() {
 
   if (!user) {
     return (
-      <div className="grid h-full place-items-center">
-        <Loader2 className="size-6 animate-spin text-muted" />
+      <div className="grid h-full place-items-center px-6">
+        <div className="flex flex-col items-center text-center" role="status">
+          <Loader2 className="size-6 animate-spin text-muted" />
+          {waking && (
+            <>
+              <p className="mt-4 font-medium">Starting the server…</p>
+              <p className="mt-1 max-w-xs text-sm text-muted">
+                It sleeps when nobody is using it and takes up to a minute to wake. This page will open by itself.
+              </p>
+            </>
+          )}
+        </div>
       </div>
     );
   }
