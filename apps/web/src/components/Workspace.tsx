@@ -52,7 +52,7 @@ type Confirm =
   | null;
 
 function normalizeTitle(name: string) {
-  return name.replace(/\.[^.]+$/, "").replace(/[_\s]+/g, " ").trim().toLowerCase();
+  return name.replace(/\.[^.]+$/, "").replace(/[_\-\s]+/g, " ").trim().toLowerCase();
 }
 
 export function Workspace() {

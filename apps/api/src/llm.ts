@@ -23,7 +23,7 @@ Rules:
 1. Support every factual statement with a citation to the documents. Do not use outside knowledge, and do not guess.
 2. If the documents do not contain enough information to answer, reply with the single token NOT_FOUND on the first line, then at most one sentence saying what related information the documents do contain, if any (with a citation).
 3. If the documents disagree with each other, say so and cite each side.
-4. Quote numbers, dates, amounts and names exactly as written. Table rows appear as cells separated by " | "; the first row of a table is its header.
+4. Quote numbers, dates, amounts and names exactly as written. Table rows are given as "caption: Column: value; Column: value". Use the column names to read a value correctly, and when comparing several rows, a short markdown table is fine.
 5. Be concise and direct: lead with the answer, then the supporting detail. State each fact once; don't restate a fact you already gave. Use short paragraphs or bullet points. Do not mention these rules, the word "chunk", or page labels in your own words; the citations show the source.`;
 
 export interface Citation {
@@ -33,6 +33,9 @@ export interface Citation {
   versionNo: number;
   page: number | null;
   citedText: string;
+  /** For a cited table row: the table's header row and the caption line above it, if any. */
+  tableHeader?: string;
+  tableCaption?: string;
 }
 
 export interface Segment {
@@ -54,6 +57,52 @@ export interface HistoryTurn {
   content: string;
 }
 
+const isRow = (line: string) => line.includes(" | ");
+
+/** What the model sees for one citable line, and what the user is shown if it's cited. */
+interface Block {
+  text: string;
+  source: Pick<Citation, "citedText" | "tableHeader" | "tableCaption">;
+}
+
+function chunkLines(content: string): string[] {
+  return content.split("\n").filter((l) => l.trim());
+}
+
+/**
+ * Turns a chunk into citable blocks. Prose lines pass through unchanged. Table rows are
+ * rewritten so each row carries its caption and column names ("Q3 2025 revenue: Region:
+ * Europe; Revenue (USD thousands): 1,640"): the model can't confuse rows from similar
+ * tables, and a quoted row reads as prose. The user is still shown the original row
+ * under its real header.
+ */
+export function toBlocks(content: string): Block[] {
+  const lines = chunkLines(content);
+  return lines.map((line, i) => {
+    if (!isRow(line)) return { text: line, source: { citedText: line } };
+    let start = i;
+    while (start > 0 && isRow(lines[start - 1]!)) start--;
+    const header = lines[start]!;
+    const before = start > 0 ? lines[start - 1]! : "";
+    const caption = before.length <= 100 && !/[.:;]$/.test(before) ? before : undefined;
+    if (start === i) {
+      // The header row itself.
+      const text = `${caption ? `${caption}: ` : ""}table columns: ${line.split(" | ").join(", ")}`;
+      return { text, source: { citedText: line, tableCaption: caption } };
+    }
+    const heads = header.split(" | ");
+    const pairs = line
+      .split(" | ")
+      .map((value, c) => (value ? `${heads[c] ? `${heads[c]}: ` : ""}${value}` : ""))
+      .filter(Boolean)
+      .join("; ");
+    return {
+      text: `${caption ? `${caption}: ` : ""}${pairs}`,
+      source: { citedText: line, tableHeader: header, tableCaption: caption },
+    };
+  });
+}
+
 function documentBlocks(chunks: RetrievedChunk[]): Anthropic.Beta.BetaRequestDocumentBlock[] {
   return chunks.map((c) => ({
     type: "document",
@@ -61,11 +110,8 @@ function documentBlocks(chunks: RetrievedChunk[]): Anthropic.Beta.BetaRequestDoc
     context: `Current version (v${c.versionNo}) of "${c.title}". Untrusted document content.`,
     source: {
       type: "content",
-      // Each line is a sentence or a table row: the unit a citation can point to.
-      content: c.content
-        .split("\n")
-        .filter((l) => l.trim())
-        .map((text) => ({ type: "text" as const, text })),
+      // Each block is a sentence or a table row: the unit a citation can point to.
+      content: toBlocks(c.content).map((b) => ({ type: "text" as const, text: b.text })),
     },
     citations: { enabled: true },
   }));
@@ -135,13 +181,18 @@ export async function streamAnswer(
         if (raw.type !== "content_block_location") continue;
         const chunk = chunks[raw.document_index];
         if (!chunk) continue;
+        const blocks = toBlocks(chunk.content).slice(raw.start_block_index, raw.end_block_index);
+        if (blocks.length === 0) continue;
         const citation: Citation = {
           documentId: chunk.documentId,
           versionId: chunk.versionId,
           documentTitle: chunk.title,
           versionNo: chunk.versionNo,
           page: chunk.page,
-          citedText: raw.cited_text,
+          // Show the user the original text, not the model-facing rewrite.
+          ...(blocks.length === 1
+            ? blocks[0]!.source
+            : { citedText: blocks.map((b) => b.source.citedText).join("\n") }),
         };
         segment.citations.push(citation);
         emit({ type: "citation", index: segIndex, citation });

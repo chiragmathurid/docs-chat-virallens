@@ -63,6 +63,8 @@ export interface Citation {
   versionNo: number;
   page: number | null;
   citedText: string;
+  tableHeader?: string;
+  tableCaption?: string;
   superseded?: boolean;
 }
 

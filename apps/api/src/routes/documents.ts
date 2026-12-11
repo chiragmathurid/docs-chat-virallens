@@ -14,9 +14,11 @@ const upload = multer({
 
 export const documentsRouter = Router();
 
-/** "Q3_Report__final.pdf" → "Q3 Report final" */
+/** "Q3_Report__final.pdf" → "Q3 Report final", "services-agreement.pdf" → "services agreement" */
 export function documentTitle(filename: string): string {
-  const base = filename.replace(/\.[^.]+$/, "").replace(/[_\s]+/g, " ").trim();
+  let base = filename.replace(/\.[^.]+$/, "").replace(/[_\s]+/g, " ").trim();
+  // "services-agreement" → "services agreement", but keep hyphens in "Q3 report - final".
+  if (!base.includes(" ")) base = base.replace(/-+/g, " ").trim();
   return base || filename;
 }
 

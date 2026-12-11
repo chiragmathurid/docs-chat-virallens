@@ -21,6 +21,8 @@ import { Button, Passage, StatusBadge, timeAgo } from "./ui";
 
 export const ACCEPT = ".pdf,.docx,.txt,.md";
 
+const pages = (n: number) => `${n} page${n === 1 ? "" : "s"}`;
+
 function PanelHeader({ title, onBack, onClose }: { title: string; onBack?: () => void; onClose: () => void }) {
   return (
     <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-4">
@@ -116,7 +118,7 @@ export function LibraryPanel({
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                         {d.current && <StatusBadge status={d.current.status} />}
                         {d.current?.documentType && <span>{d.current.documentType}</span>}
-                        {d.current?.pageCount ? <span>· {d.current.pageCount} pages</span> : null}
+                        {d.current?.pageCount ? <span>· {pages(d.current.pageCount)}</span> : null}
                         {d.versionCount > 1 && <span>· v{d.current?.versionNo}</span>}
                       </div>
                       {d.current?.status === "failed" && (
@@ -207,7 +209,7 @@ export function DocumentPanel({
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
             {current && <StatusBadge status={current.status} />}
             {b?.document_type && <span className="font-medium text-ink">{b.document_type}</span>}
-            {current?.pageCount ? <span>· {current.pageCount} pages</span> : null}
+            {current?.pageCount ? <span>· {pages(current.pageCount)}</span> : null}
             {current && <span>· v{current.versionNo} · uploaded {timeAgo(current.createdAt)}</span>}
           </div>
 
@@ -405,7 +407,11 @@ export function SourcePanel({
         )}
         <div className="rounded-xl border border-line bg-surface p-4 text-[15px]">
           <div className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Exact text from the document</div>
-          <Passage text={citation.citedText} />
+          {citation.tableHeader ? (
+            <TableRowSource header={citation.tableHeader} row={citation.citedText} caption={citation.tableCaption} />
+          ) : (
+            <Passage text={citation.citedText} />
+          )}
         </div>
         <a
           href={api.fileUrl(citation.documentId, citation.versionId, citation.page)}
@@ -422,6 +428,40 @@ export function SourcePanel({
         </p>
       </div>
     </>
+  );
+}
+
+/** A cited table row shown under its column headers, so the numbers keep their meaning. */
+function TableRowSource({ header, row, caption }: { header: string; row: string; caption?: string }) {
+  const heads = header.split(" | ");
+  const cells = row.split(" | ");
+  return (
+    <div>
+      {caption && <div className="mb-2 text-xs font-medium text-muted">{caption}</div>}
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr>
+              {heads.map((h, i) => (
+                <th key={i} className="border border-line bg-stone-50 px-2 py-1.5 text-left align-bottom text-xs font-medium text-muted">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {cells.map((c, i) => (
+                <td key={i} className="border border-amber-200 bg-mark/70 px-2 py-1.5 align-top">
+                  {c}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-[11px] text-muted">Highlighted: the cited row. Column headers shown for context.</p>
+    </div>
   );
 }
 
