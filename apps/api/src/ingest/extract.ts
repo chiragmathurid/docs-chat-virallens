@@ -164,7 +164,7 @@ function buildLines(items: Item[]): Line[] {
   });
 }
 
-const BULLET = /^[•●▪◦‣∙·○■□–\-*]$/;
+const BULLET = /^(?:[•●▪◦‣∙·○■□–\-*]|\(?\d{1,2}[.)]|\(?[a-z][.)]|\(?[ivx]{1,4}\))$/;
 
 function collapseSpaces(s: string): string {
   return s.replace(/\s+/g, " ").trim();
@@ -203,7 +203,7 @@ function alignsTo(anchors: number[], line: Line, tol: number): boolean {
  * A table continues through lines that look like rows, plus wrapped-cell continuation
  * lines: tightly spaced lines whose cells start at the table's column edges.
  */
-function tableEnd(lines: Line[], start: number): number {
+function tableEnd(lines: Line[], start: number, margin: number): number {
   let end = start + 1;
   while (end < lines.length) {
     const line = lines[end]!;
@@ -217,7 +217,9 @@ function tableEnd(lines: Line[], start: number): number {
     const laterColumn =
       line.cells.length === 1 && anchors.slice(1).some((a) => Math.abs(a - line.cells[0]!.x) <= tol) &&
       line.cells[0]!.x > anchors[0]! + tol;
-    if (!rowLike && !continuation && !laterColumn) break;
+    // Cells sit inside the table's borders, indented from the page's prose margin.
+    const indented = line.cells[0]!.x > margin + line.fontSize * 0.4 && prev.y - line.y <= line.fontSize * 3;
+    if (!rowLike && !continuation && !laterColumn && !indented) break;
     end++;
   }
   return end;
@@ -232,10 +234,14 @@ function tableRows(lines: Line[]): string[][] {
   const anchors = columnAnchors(lines.length > 2 ? lines.slice(1) : lines);
   const deltas = lines.slice(1).map((l, i) => lines[i]!.y - l.y);
   const minDelta = Math.min(...deltas);
-  const hasWraps = deltas.some((d) => d > minDelta * 1.3);
+  const maxDelta = Math.max(...deltas);
+  const hasWraps = maxDelta > minDelta * 1.3;
+  // Gaps up to ~1.5 line heights are wrapped lines inside a row; bigger gaps start a new row.
+  const fontSize = lines[0]?.fontSize ?? 10;
+  const rowGap = Math.max(minDelta * 1.2, Math.min(fontSize * 1.5, maxDelta * 0.9));
   const rows: string[][] = [];
   lines.forEach((line, i) => {
-    const newRow = i === 0 || !hasWraps || deltas[i - 1]! > minDelta * 1.2;
+    const newRow = i === 0 || !hasWraps || deltas[i - 1]! > rowGap;
     if (newRow) rows.push(anchors.map(() => ""));
     const row = rows[rows.length - 1]!;
     for (const cell of line.cells) {
@@ -267,16 +273,23 @@ function linesToUnits(lines: Line[], state: { nextTableId: number; open: OpenTab
     paragraph = "";
   };
 
+  // The prose margin: the most common left edge of lines on the page.
+  const edgeCounts = new Map<number, number>();
+  for (const l of lines) {
+    const x = Math.round(l.cells[0]!.x);
+    edgeCounts.set(x, (edgeCounts.get(x) ?? 0) + 1);
+  }
+  const margin = [...edgeCounts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 0;
+
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
-    const next = lines[i + 1];
-    const nextIsRow = next !== undefined && next.cells.length >= 2;
-    if (startsTable(line) && (nextIsRow || (i === 0 && state.open))) {
+    const end = startsTable(line) ? tableEnd(lines, i, margin) : i + 1;
+    const rows = startsTable(line) ? tableRows(lines.slice(i, end)) : [];
+    // A page that opens with rows shaped like the table that closed the previous page continues it.
+    const continues = i === 0 && state.open !== null && rows.length > 0 && state.open.columns === rows[0]!.length;
+    if (rows.length >= 2 || continues) {
       flushParagraph();
-      const end = tableEnd(lines, i);
-      const rows = tableRows(lines.slice(i, end));
-      const continues = i === 0 && state.open !== null && state.open.columns === rows[0]!.length;
       const tableId = continues ? state.open!.tableId : state.nextTableId++;
       rows.forEach((cells, r) => {
         units.push({ kind: "row", text: cells.join(" | "), tableId, isHeader: !continues && r === 0 });
@@ -395,7 +408,8 @@ function extractPlain(text: string): Extraction {
   let tableId = 0;
   let inTable = false;
   for (const block of text.replace(/\r\n/g, "\n").split(/\n\s*\n/)) {
-    const lines = block.split("\n");
+    const lines = block.trim().split("\n");
+    if (!lines[0]) continue;
     const isMdTable = lines.length >= 2 && lines.every((l) => l.trim().startsWith("|"));
     if (isMdTable) {
       tableId++;

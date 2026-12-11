@@ -80,7 +80,7 @@ async function processVersion(versionId: string): Promise<void> {
   let briefing: unknown = null;
   const warnings = [...extraction.warnings];
   try {
-    briefing = await writeBriefing(version.title, extraction.pages);
+    if (process.env.DISABLE_BRIEFING !== "1") briefing = await writeBriefing(version.title, extraction.pages);
   } catch (err) {
     console.error(`[ingest] briefing failed for ${versionId}:`, err);
     warnings.push("The automatic briefing couldn't be generated for this document.");
