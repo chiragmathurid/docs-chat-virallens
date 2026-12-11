@@ -8,6 +8,8 @@ requirements, not aspirations: every change must keep them true.
 1. **Privacy.** Every query that touches user data filters by the authenticated `user_id`,
    including retrieval SQL, not only the route. Cross-account access returns 404 (never 403,
    which would confirm the resource exists). Add a test in `apps/api/test/api.test.ts` for any new route.
+   On the client, Next.js Cache Components keeps visited pages alive: leaving the workspace
+   (sign-out, expired session) must be a full page load (`window.location`), never `router.*`.
 2. **Only the current version answers.** Retrieval joins `documents.current_version_id` and
    `document_versions.status = 'ready'`. A new upload becomes current immediately. Never fall
    back to an older version silently. Chat history must not replay answers built on replaced
