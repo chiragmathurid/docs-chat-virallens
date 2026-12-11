@@ -80,13 +80,25 @@ export function DropZone({ onFiles, compact = false }: { onFiles: (files: File[]
   );
 }
 
+/** Thin moving bar shown while a file is uploading or being read. */
+function ProgressLine({ uploading = false }: { uploading?: boolean }) {
+  return (
+    <div className="mt-2 h-1 overflow-hidden rounded-full bg-stone-100">
+      <div className={`h-full rounded-full bg-accent ${uploading ? "w-1/4 animate-pulse" : "notify-indeterminate"}`} />
+    </div>
+  );
+}
+
 export function LibraryPanel({
   documents,
+  pending,
   onFiles,
   onOpen,
   onClose,
 }: {
   documents: DocumentSummary[];
+  /** Files sent but not yet accepted by the server. */
+  pending: { key: string; name: string }[];
   onFiles: (files: File[]) => void;
   onOpen: (id: string) => void;
   onClose: () => void;
@@ -96,10 +108,22 @@ export function LibraryPanel({
       <PanelHeader title={`Documents${documents.length ? ` (${documents.length})` : ""}`} onClose={onClose} />
       <div className="thin-scroll flex-1 space-y-4 overflow-y-auto p-4">
         <DropZone onFiles={onFiles} compact />
-        {documents.length === 0 ? (
+        {documents.length === 0 && pending.length === 0 ? (
           <p className="px-2 py-6 text-center text-sm text-muted">No documents yet.</p>
         ) : (
           <ul className="space-y-2">
+            {pending.map((f) => (
+              <li key={f.key} className="animate-fade-in rounded-xl border border-dashed border-line bg-surface p-3">
+                <div className="flex items-start gap-2.5">
+                  <FileText className="mt-0.5 size-4 shrink-0 text-muted" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{f.name}</p>
+                    <p className="mt-0.5 text-xs text-muted">Uploading…</p>
+                    <ProgressLine uploading />
+                  </div>
+                </div>
+              </li>
+            ))}
             {documents.map((d) => (
               <li key={d.id}>
                 <button
@@ -115,12 +139,22 @@ export function LibraryPanel({
                           <ShieldAlert className="size-3.5 shrink-0 text-red-600" aria-label="Contains instructions aimed at AI" />
                         )}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                      <div className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-xs text-muted">
                         {d.current && <StatusBadge status={d.current.status} />}
-                        {d.current?.documentType && <span>{d.current.documentType}</span>}
-                        {d.current?.pageCount ? <span>· {pages(d.current.pageCount)}</span> : null}
+                        {d.current?.pageCount ? <span>{pages(d.current.pageCount)}</span> : null}
                         {d.versionCount > 1 && <span>· v{d.current?.versionNo}</span>}
                       </div>
+                      {d.current?.documentType && (
+                        <p className="mt-1.5 truncate text-xs font-medium text-stone-700" title={d.current.documentType}>
+                          {d.current.documentType}
+                        </p>
+                      )}
+                      {d.current?.status === "processing" && (
+                        <>
+                          <p className="mt-1.5 text-xs text-muted">Reading and indexing. Large PDFs can take a minute.</p>
+                          <ProgressLine />
+                        </>
+                      )}
                       {d.current?.status === "failed" && (
                         <p className="mt-1.5 text-xs text-red-700">{d.current.error}</p>
                       )}
@@ -128,7 +162,7 @@ export function LibraryPanel({
                         <p className="mt-1.5 text-xs text-muted">Excluded from answers until the new version is ready.</p>
                       )}
                       {d.current?.summary && (
-                        <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted">{d.current.summary}</p>
+                        <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">{d.current.summary}</p>
                       )}
                     </div>
                   </div>

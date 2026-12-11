@@ -32,7 +32,7 @@ import { Logo } from "./Logo";
 import { AssistantMessage, UserBubble, type NumberedCitation } from "./MessageView";
 import { DocumentPanel, DropZone, LibraryPanel, SourcePanel } from "./Panels";
 import { Button, Modal, timeAgo } from "./ui";
-import { Notifications, type Toast, type UploadItem } from "./Notifications";
+import { Notifications, type Toast } from "./Notifications";
 
 type Panel =
   | { kind: "library" }
@@ -72,10 +72,8 @@ export function Workspace() {
   const [scope, setScope] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [toasts, setToasts] = useState<Toast[]>([]);
-  // Files uploaded in this session, shown in one progress card until dismissed.
-  const [uploads, setUploads] = useState<
-    { key: string; name: string; documentId?: string; versionId?: string; failed?: string }[]
-  >([]);
+  // Files sent to the server but not yet accepted; shown as placeholder rows in the document list.
+  const [pending, setPending] = useState<{ key: string; name: string }[]>([]);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [versionPrompt, setVersionPrompt] = useState<{ file: File; doc: DocumentSummary; rest: File[] } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -89,7 +87,6 @@ export function Workspace() {
     setToasts((t) => [...t.slice(-2), { id, kind, title, detail }]);
   }, []);
   const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
-  const clearUploads = useCallback(() => setUploads([]), []);
 
   const handleError = useCallback(
     (err: unknown) => {
@@ -129,44 +126,28 @@ export function Workspace() {
       .catch(() => router.replace("/login"));
   }, [router, loadDocuments, loadChats]);
 
-  const uploadsRef = useRef(uploads);
+  // The document list shows processing status itself; only notify when it isn't on screen.
+  const listOpenRef = useRef(false);
   useEffect(() => {
-    uploadsRef.current = uploads;
-  }, [uploads]);
-
-  // What the upload card shows: live status from the document list.
-  const uploadItems = useMemo<UploadItem[]>(
-    () =>
-      uploads.flatMap((u): UploadItem[] => {
-        if (u.failed) return [{ key: u.key, name: u.name, phase: "failed", detail: u.failed }];
-        if (!u.documentId) return [{ key: u.key, name: u.name, phase: "uploading" }];
-        const d = documents.find((x) => x.id === u.documentId);
-        if (!d) return []; // deleted meanwhile
-        const v = d.current;
-        if (v && v.id === u.versionId && v.status === "processing")
-          return [{ key: u.key, name: u.name, phase: "processing", documentId: d.id }];
-        if (v && v.id === u.versionId && v.status === "failed")
-          return [{ key: u.key, name: u.name, phase: "failed", documentId: d.id, detail: v.error ?? undefined }];
-        return [{ key: u.key, name: u.name, phase: "ready", documentId: d.id }];
-      }),
-    [uploads, documents],
-  );
+    listOpenRef.current = panel?.kind === "library";
+  }, [panel]);
 
   // Poll while anything is processing; refresh an open document panel when it finishes.
   const processing = documents.some((d) => d.current?.status === "processing");
   const prevProcessing = useRef(new Set<string>());
   useEffect(() => {
     const now = new Set(documents.filter((d) => d.current?.status === "processing").map((d) => d.id));
-    for (const id of prevProcessing.current) {
-      if (!now.has(id)) {
-        const d = documents.find((x) => x.id === id);
-        // Uploads from this session report progress in the upload card instead.
-        const tracked = uploadsRef.current.some((u) => u.documentId === id);
-        if (!tracked && d?.current?.status === "ready") toast("success", `“${d.title}” is ready`, "Ask a question to get cited answers.");
-        if (!tracked && d?.current?.status === "failed")
-          toast("error", `“${d.title}” couldn't be processed`, d.current.error ?? "Try uploading it again.");
-        setPanelRefresh((n) => n + 1);
-      }
+    const finished = [...prevProcessing.current]
+      .filter((id) => !now.has(id))
+      .map((id) => documents.find((x) => x.id === id))
+      .filter((d): d is DocumentSummary => !!d);
+    if (finished.length) setPanelRefresh((n) => n + 1);
+    if (finished.length && !listOpenRef.current) {
+      const ready = finished.filter((d) => d.current?.status === "ready");
+      if (ready.length === 1) toast("success", `“${ready[0]!.title}” is ready`, "Ask a question to get cited answers.");
+      if (ready.length > 1) toast("success", `${ready.length} documents are ready`, "Ask a question to get cited answers.");
+      for (const d of finished.filter((x) => x.current?.status === "failed"))
+        toast("error", `“${d.title}” couldn't be processed`, d.current?.error ?? "Try uploading it again.");
     }
     prevProcessing.current = now;
   }, [documents, toast]);
@@ -205,26 +186,22 @@ export function Workspace() {
 
   // ------------------------------------------------------------------ uploads
 
-  /** Uploads one file and tracks it in the upload card. Returns the result, or null on failure. */
+  /** Uploads one file, showing a placeholder row until the server accepts it. Returns null on failure. */
   const startUpload = useCallback(
-    async (file: File, documentId?: string, label?: string) => {
+    async (file: File, documentId?: string) => {
       const key = `${Date.now()}-${Math.random()}`;
-      setUploads((u) => [...u, { key, name: label ?? file.name }]);
+      setPending((p) => [...p, { key, name: file.name }]);
       try {
-        const res = await api.upload(file, documentId);
-        setUploads((u) => u.map((x) => (x.key === key ? { ...x, documentId: res.documentId, versionId: res.versionId } : x)));
-        return res;
+        return await api.upload(file, documentId);
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          router.replace("/login");
-          return null;
-        }
-        const message = err instanceof Error ? err.message : "Upload failed";
-        setUploads((u) => u.map((x) => (x.key === key ? { ...x, failed: message } : x)));
+        if (err instanceof ApiError && err.status === 401) router.replace("/login");
+        else toast("error", `Couldn't upload “${file.name}”`, err instanceof Error ? err.message : "Please try again.");
         return null;
+      } finally {
+        setPending((p) => p.filter((x) => x.key !== key));
       }
     },
-    [router],
+    [router, toast],
   );
 
   const uploadFiles = useCallback(
@@ -237,11 +214,10 @@ export function Workspace() {
           setVersionPrompt({ file, doc: match, rest: files.slice(i + 1) });
           return;
         }
+        setPanel((p) => p ?? { kind: "library" });
         await startUpload(file);
-        void loadDocuments();
+        await loadDocuments();
       }
-      await loadDocuments();
-      setPanel((p) => p ?? { kind: "library" });
     },
     [documents, loadDocuments, startUpload],
   );
@@ -251,11 +227,7 @@ export function Workspace() {
     setVersionPrompt(null);
     if (!prompt) return;
     if (asNewVersion !== null) {
-      const res = await startUpload(
-        prompt.file,
-        asNewVersion ? prompt.doc.id : undefined,
-        asNewVersion ? `${prompt.doc.title} · new version` : undefined,
-      );
+      const res = await startUpload(prompt.file, asNewVersion ? prompt.doc.id : undefined);
       if (res && asNewVersion) setPanel({ kind: "document", id: prompt.doc.id });
     }
     await loadDocuments();
@@ -264,8 +236,7 @@ export function Workspace() {
   }
 
   async function uploadNewVersion(file: File, documentId: string) {
-    const title = documents.find((d) => d.id === documentId)?.title ?? file.name;
-    await startUpload(file, documentId, `${title} · new version`);
+    await startUpload(file, documentId);
     await loadDocuments();
     setPanelRefresh((n) => n + 1);
   }
@@ -598,6 +569,7 @@ export function Workspace() {
             {panel.kind === "library" && (
               <LibraryPanel
                 documents={documents}
+                pending={pending}
                 onFiles={uploadFiles}
                 onOpen={(id) => setPanel({ kind: "document", id })}
                 onClose={() => setPanel(null)}
@@ -681,17 +653,7 @@ export function Workspace() {
         {confirm?.kind === "deleteChat" && "This permanently deletes the conversation. Your documents aren't affected."}
       </Modal>
 
-      <Notifications
-        toasts={toasts}
-        dismissToast={dismissToast}
-        uploads={uploadItems}
-        clearUploads={clearUploads}
-        onAsk={(docId) => {
-          setScope([docId]);
-          if (window.innerWidth < 1024) setPanel(null);
-          inputRef.current?.focus();
-        }}
-      />
+      <Notifications toasts={toasts} dismissToast={dismissToast} />
     </div>
   );
 }
