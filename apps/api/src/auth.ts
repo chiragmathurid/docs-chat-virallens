@@ -57,7 +57,15 @@ const credentials = z.object({
   password: z.string().min(8, "Password must be at least 8 characters").max(200),
 });
 
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true });
+// Keyed by the account being tried, not by IP: requests arrive through the web app's proxy,
+// so many users can share one IP. This also caps password guessing per account.
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  keyGenerator: (req) => `auth:${String(req.body?.email ?? "").trim().toLowerCase()}`,
+  message: { error: "Too many attempts for this account. Please wait a few minutes and try again." },
+});
 
 export const authRouter = Router();
 
