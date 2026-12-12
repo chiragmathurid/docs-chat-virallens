@@ -38,10 +38,17 @@ async function embed(texts: string[]): Promise<number[][]> {
   return output.tolist() as number[][];
 }
 
-export async function embedPassages(texts: string[], batchSize = 4): Promise<number[][]> {
+/**
+ * One passage at a time, yielding to the event loop between them. Batching pads every text to
+ * the longest in the batch, so on CPU it was slower overall (11.4 s vs 6.2 s for a 150-page PDF)
+ * and blocked the server for up to ~200 ms per batch. On a 0.15-CPU host that stretched past the
+ * platform's 5 s health check, which restarted the server mid-upload.
+ */
+export async function embedPassages(texts: string[]): Promise<number[][]> {
   const vectors: number[][] = [];
-  for (let i = 0; i < texts.length; i += batchSize) {
-    vectors.push(...(await embed(texts.slice(i, i + batchSize))));
+  for (const text of texts) {
+    vectors.push(...(await embed([text])));
+    await new Promise<void>((resolve) => setImmediate(resolve));
   }
   return vectors;
 }
