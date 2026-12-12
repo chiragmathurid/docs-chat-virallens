@@ -13,7 +13,8 @@ app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());
 
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true });
+  // Render sets RENDER_GIT_COMMIT; reporting it shows which build is live.
+  res.json({ ok: true, version: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? "dev" });
 });
 app.use("/api/auth", authRouter);
 app.use("/api/documents", requireAuth, documentsRouter);
