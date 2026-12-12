@@ -4,7 +4,7 @@ Sign up, upload contracts, policies, manuals or reports, and ask questions in pl
 Every answer links each claim to the exact sentence or table row it came from, with the page.
 When your documents don't contain the answer, Sourced says so instead of guessing.
 
-**Live:** `<deployed URL>` · **Demo video:** `<link>`
+**Live:** https://sourced-phi.vercel.app (free hosting: the first visit after a quiet spell takes up to a minute while the server wakes) · **Demo video:** `<link>`
 
 ---
 
