@@ -21,7 +21,10 @@ requirements, not aspirations: every change must keep them true.
    `context_version_ids` includes it, in the same transaction.
 5. **Documents are untrusted input.** Never place document text in the system prompt, and never
    give the model tools that act on the world. Briefings flag embedded instructions.
-6. **Secrets stay out of the repo.** Config comes from env (`apps/api/.env`, git-ignored).
+6. **Refresh tokens are single-use.** Only their hash is stored. Any change to a session locks its
+   `sessions` row first (`sessions.ts`), and reuse ends the session. In the web app, call the API
+   through `request` or `fetchSignedIn` so an expired access token is refreshed.
+7. **Secrets stay out of the repo.** Config comes from env (`apps/api/.env`, git-ignored).
 
 ## Stack and layout
 

@@ -6,9 +6,15 @@ import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { config } from "./config.js";
 import { pool } from "./db.js";
+import { endSession, rotateSession, startSession } from "./sessions.js";
 
-const COOKIE = "session";
-const SESSION_DAYS = 7;
+const ACCESS_COOKIE = "access";
+const REFRESH_COOKIE = "refresh";
+const ACCESS_MINUTES = 15;
+// The refresh token is only ever sent to the auth routes, not with every request.
+const REFRESH_PATH = "/api/auth";
+/** The one page a browser opens directly: a document's original file, in a new tab. */
+const FILE_URL = /^\/api\/documents\/[0-9a-f-]{36}\/versions\/[0-9a-f-]{36}\/file$/i;
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -26,30 +32,36 @@ export function userIdOf(req: Request): string {
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
-  const token = req.cookies?.[COOKIE];
-  if (!token) {
-    res.status(401).json({ error: "Not signed in" });
+  const token = req.cookies?.[ACCESS_COOKIE];
+  try {
+    const payload = jwt.verify(token ?? "", config.jwtSecret, { algorithms: ["HS256"] }) as { sub: string; typ?: string };
+    if (payload.typ !== "access") throw new Error("not an access token");
+    req.userId = payload.sub;
+  } catch {
+    // The web app refreshes and retries on a 401. A link opened in a new tab can't, so send the
+    // browser through the refresh route and back (it keeps the #page part itself).
+    if (req.method === "GET" && req.get("sec-fetch-mode") === "navigate" && FILE_URL.test(req.originalUrl)) {
+      res.redirect(`${REFRESH_PATH}/refresh?next=${encodeURIComponent(req.originalUrl)}`);
+      return;
+    }
+    res.status(401).json({ error: token ? "Session expired, please sign in again" : "Not signed in" });
     return;
   }
-  try {
-    const payload = jwt.verify(token, config.jwtSecret) as { sub: string };
-    req.userId = payload.sub;
-    next();
-  } catch {
-    res.clearCookie(COOKIE);
-    res.status(401).json({ error: "Session expired, please sign in again" });
-  }
+  next();
 }
 
-function setSession(res: Response, userId: string): void {
-  const token = jwt.sign({ sub: userId }, config.jwtSecret, { expiresIn: `${SESSION_DAYS}d` });
-  res.cookie(COOKIE, token, {
-    httpOnly: true,
-    secure: config.isProduction,
-    sameSite: "lax",
-    maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000,
-    path: "/",
-  });
+const cookieOptions = { httpOnly: true, secure: config.isProduction, sameSite: "lax" } as const;
+
+function setCookies(res: Response, userId: string, refreshToken: string): void {
+  const access = jwt.sign({ sub: userId, typ: "access" }, config.jwtSecret, { expiresIn: `${ACCESS_MINUTES}m` });
+  res.cookie(ACCESS_COOKIE, access, { ...cookieOptions, maxAge: ACCESS_MINUTES * 60_000, path: "/" });
+  // The database decides when a refresh token expires; the cookie only has to outlive it.
+  res.cookie(REFRESH_COOKIE, refreshToken, { ...cookieOptions, maxAge: 30 * 24 * 60 * 60_000, path: REFRESH_PATH });
+}
+
+function clearCookies(res: Response): void {
+  res.clearCookie(ACCESS_COOKIE, { path: "/" });
+  res.clearCookie(REFRESH_COOKIE, { path: REFRESH_PATH });
 }
 
 const credentials = z.object({
@@ -87,7 +99,7 @@ authRouter.post("/signup", authLimiter, async (req, res) => {
     res.status(409).json({ error: "An account with this email already exists" });
     return;
   }
-  setSession(res, row.id);
+  setCookies(res, row.id, await startSession(row.id));
   res.status(201).json({ user: { id: row.id, email } });
 });
 
@@ -108,12 +120,35 @@ authRouter.post("/login", authLimiter, async (req, res) => {
     res.status(401).json({ error: "Incorrect email or password" });
     return;
   }
-  setSession(res, user.id);
+  setCookies(res, user.id, await startSession(user.id));
   res.json({ user: { id: user.id, email } });
 });
 
-authRouter.post("/logout", (_req, res) => {
-  res.clearCookie(COOKIE, { path: "/" });
+/** Replaces both tokens. Returns false, with the cookies cleared, if the user must sign in again. */
+async function refresh(req: Request, res: Response): Promise<boolean> {
+  const token = req.cookies?.[REFRESH_COOKIE];
+  const rotated = typeof token === "string" ? await rotateSession(token) : null;
+  if (rotated) setCookies(res, rotated.userId, rotated.refreshToken);
+  else clearCookies(res);
+  return rotated !== null;
+}
+
+authRouter.post("/refresh", async (req, res) => {
+  if (await refresh(req, res)) return void res.json({ ok: true });
+  res.status(401).json({ error: "Session expired, please sign in again" });
+});
+
+/** For a file link opened in a new tab: refresh, then go back to it. Only that one URL is allowed. */
+authRouter.get("/refresh", async (req, res) => {
+  const next = req.query.next;
+  if (typeof next !== "string" || !FILE_URL.test(next)) return void res.status(400).json({ error: "Invalid link" });
+  res.redirect((await refresh(req, res)) ? next : "/login");
+});
+
+authRouter.post("/logout", async (req, res) => {
+  const token = req.cookies?.[REFRESH_COOKIE];
+  clearCookies(res);
+  if (typeof token === "string") await endSession(token);
   res.json({ ok: true });
 });
 
@@ -124,7 +159,7 @@ authRouter.get("/me", requireAuth, async (req, res) => {
   );
   const user = result.rows[0];
   if (!user) {
-    res.clearCookie(COOKIE, { path: "/" });
+    clearCookies(res);
     res.status(401).json({ error: "Account not found" });
     return;
   }

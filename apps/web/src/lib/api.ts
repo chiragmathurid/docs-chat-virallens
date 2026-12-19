@@ -130,13 +130,44 @@ export async function waitForServer(timeoutMs = 120_000): Promise<void> {
   throw new ApiError("The server is taking too long to start. Please try again in a minute.", 503);
 }
 
+let refreshing: Promise<boolean> | null = null;
+
+/**
+ * Gets a new access token. Requests that expire together share one refresh. Returns false if the
+ * user has to sign in again, and throws if the server couldn't be reached, which isn't a sign-out.
+ */
+function refreshSession(): Promise<boolean> {
+  refreshing ??= fetch("/api/auth/refresh", { method: "POST", credentials: "same-origin" })
+    .catch(() => {
+      throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
+    })
+    .then((res) => {
+      if (res.ok) return true;
+      if (res.status === 401) return false;
+      throw new ApiError("Something went wrong. Please try again.", res.status);
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+/** fetch, but an expired access token is refreshed and the request sent once more. */
+async function fetchSignedIn(url: string, init: RequestInit): Promise<Response> {
+  const res = await fetch(url, init);
+  // A 401 from these means a wrong password, or that we're already signing out.
+  if (res.status !== 401 || /\/auth\/(login|signup|logout)$/.test(url)) return res;
+  return (await refreshSession()) ? fetch(url, init) : res;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { ...init, headers, credentials: "same-origin" });
-  } catch {
+    res = await fetchSignedIn(`/api${path}`, { ...init, headers, credentials: "same-origin" });
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
     throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
   }
   const data = await res.json().catch(() => ({}));
@@ -191,7 +222,7 @@ export async function* ask(
 ): AsyncGenerator<AskEvent> {
   let res: Response;
   try {
-    res = await fetch(`/api/chats/${chatId}/messages`, {
+    res = await fetchSignedIn(`/api/chats/${chatId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, documentIds }),

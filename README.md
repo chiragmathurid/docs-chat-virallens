@@ -29,7 +29,7 @@ page-spanning tables, vertically centred labels, bullet lists), a DOCX with a ta
 including the briefing, and *"What was the on-time rate at Warehouse 137 in Q3?"* was answered
 correctly with a citation to page 137.
 
-**Tests:** `npm test`. These are extraction tests on generated PDFs, plus integration tests against Postgres for privacy, versions and deletion. They make no model calls.
+**Tests:** `npm test`. These are extraction tests on generated PDFs, plus integration tests against Postgres for privacy, sessions, versions and deletion. They make no model calls.
 
 Deployment: Neon (database), Render free plan (API, `render.yaml`) and Vercel (web app); see [docs/DEPLOY.md](docs/DEPLOY.md).
 
@@ -58,7 +58,7 @@ Deployment: Neon (database), Render free plan (API, `render.yaml`) and Vercel (w
 ```
 
 The browser only talks to the Next.js origin, which forwards `/api/*` to Express. The session
-cookie is first-party and httpOnly, and there's no CORS to get wrong.
+cookies are first-party and httpOnly, and there's no CORS to get wrong.
 
 **Ingestion** (background queue, `apps/api/src/ingest/`)
 1. **Extract** (`extract.ts`): PDFs via pdf.js text items with positions. Lines are rebuilt, then tables are detected (column edges, row grouping by line spacing, page continuation), and prose is split into sentences. DOCX goes through HTML (to keep tables), and Markdown tables are parsed too. Pages without a text layer are reported as warnings (scanned pages; no OCR).
@@ -73,7 +73,9 @@ cookie is first-party and httpOnly, and there's no CORS to get wrong.
 3. Each chunk goes to Claude as a **document block with citations enabled**. Each sentence or table row is a separate citable block, so a citation is always a whole sentence or row.
 4. The answer streams over SSE, but **text is held back until the first citation arrives**. If the answer finishes with no citation, or the model says `NOT_FOUND`, the user sees "Not found in your documents" and never a flash of unsupported text.
 
-**Data model:** `users`, `documents` (logical document plus `current_version_id`), `document_versions` (file bytes, status, briefing), `chunks` (text, embedding, `tsvector`), `chats`, `messages` (answer segments with citations, and `context_version_ids` for redaction).
+**Sessions** (`sessions.ts`, `auth.ts`): a 15-minute JWT access token plus a refresh token that is replaced on every use and stored only as a SHA-256 hash. If a used refresh token comes back, the whole session ends, because someone else may have it. A 30-second grace period keeps two open tabs, or a lost response, from looking like theft. Sessions end after 7 days without a visit, or 30 days at most. The trade-off: access tokens aren't checked against the database, so a copied one works for up to 15 minutes after signing out.
+
+**Data model:** `users`, `sessions`, `refresh_tokens`, `documents` (logical document plus `current_version_id`), `document_versions` (file bytes, status, briefing), `chunks` (text, embedding, `tsvector`), `chats`, `messages` (answer segments with citations, and `context_version_ids` for redaction).
 
 ---
 

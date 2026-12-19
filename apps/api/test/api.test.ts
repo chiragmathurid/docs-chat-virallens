@@ -6,8 +6,10 @@
 process.env.DISABLE_BRIEFING = "1";
 
 import assert from "node:assert/strict";
+import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
+import jwt from "jsonwebtoken";
 import { app } from "../src/app.js";
 import { migrate, pool } from "../src/db.js";
 import { retrieve } from "../src/retrieval.js";
@@ -117,6 +119,132 @@ describe("privacy between accounts", () => {
     assert.equal((await call(bob, "GET", `/api/chats/${chat.id}`)).status, 404);
     assert.equal((await call(bob, "POST", `/api/chats/${chat.id}/messages`, { question: "hi" })).status, 404);
     assert.equal((await call(bob, "DELETE", `/api/chats/${chat.id}`)).status, 404);
+  });
+});
+
+describe("sessions", () => {
+  /** Sends only the given cookies and returns the new ones the server set. */
+  async function auth(method: string, path: string, cookies: Record<string, string>) {
+    const res = await fetch(base + path, {
+      method,
+      redirect: "manual",
+      headers: { cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ") },
+    });
+    const set = res.headers.getSetCookie();
+    const value = (name: string) => set.find((c) => c.startsWith(`${name}=`))?.split(";")[0]!.slice(name.length + 1);
+    return { status: res.status, location: res.headers.get("location"), set, access: value("access")!, refresh: value("refresh")! };
+  }
+  async function signIn() {
+    const email = `test-${crypto.randomUUID()}@example.test`;
+    const res = await fetch(base + "/api/auth/signup", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password: "correct horse battery" }),
+    });
+    const id = ((await res.json()) as { user: { id: string } }).user.id;
+    users.push({ id, cookie: "" });
+    const [access, refresh] = res.headers.getSetCookie().map((c) => c.split(";")[0]!.split("=")[1]!);
+    return { id, access: access!, refresh: refresh! };
+  }
+  const refresh = (token: string) => auth("POST", "/api/auth/refresh", { refresh: token });
+  const me = async (access: string) => (await auth("GET", "/api/auth/me", { access })).status;
+  /** Makes every token used so far look like it was used a minute ago, past the grace period. */
+  const ageUsedTokens = (userId: string) =>
+    pool.query(
+      `UPDATE refresh_tokens SET used_at = used_at - interval '1 minute'
+        WHERE session_id IN (SELECT id FROM sessions WHERE user_id = $1)`,
+      [userId],
+    );
+
+  it("swaps a refresh token for new tokens that work", async () => {
+    const s = await signIn();
+    const next = await refresh(s.refresh);
+    assert.equal(next.status, 200);
+    assert.notEqual(next.refresh, s.refresh);
+    assert.equal(await me(next.access), 200);
+    assert.equal((await refresh(next.refresh)).status, 200);
+    assert.ok(next.set.every((c) => /HttpOnly/i.test(c) && /SameSite=Lax/i.test(c)));
+    assert.ok(next.set.find((c) => c.startsWith("refresh="))!.includes("Path=/api/auth"));
+  });
+
+  it("stores refresh tokens only as hashes", async () => {
+    const s = await signIn();
+    const { rows } = await pool.query(
+      "SELECT t.* FROM refresh_tokens t JOIN sessions s ON s.id = t.session_id WHERE s.user_id = $1",
+      [s.id],
+    );
+    assert.equal(rows.length, 1);
+    assert.ok(!JSON.stringify(rows).includes(s.refresh));
+  });
+
+  it("ends the whole session when a used refresh token comes back", async () => {
+    const s = await signIn();
+    const next = await refresh(s.refresh);
+    await ageUsedTokens(s.id);
+    assert.equal((await refresh(s.refresh)).status, 401);
+    assert.equal((await refresh(next.refresh)).status, 401, "the newest token is revoked too");
+  });
+
+  it("lets two tabs refresh at the same moment", async () => {
+    const s = await signIn();
+    const tabs = await Promise.all([refresh(s.refresh), refresh(s.refresh)]);
+    assert.deepEqual(tabs.map((t) => t.status), [200, 200]);
+    for (const t of tabs) assert.equal((await refresh(t.refresh)).status, 200);
+  });
+
+  it("never leaves a live token when reuse and rotation race", async () => {
+    const s = await signIn();
+    const next = await refresh(s.refresh);
+    await ageUsedTokens(s.id);
+    const results = await Promise.all([refresh(next.refresh), refresh(s.refresh), refresh(next.refresh)]);
+    for (const r of results) if (r.status === 200) assert.equal((await refresh(r.refresh)).status, 401);
+    assert.equal((await pool.query("SELECT 1 FROM sessions WHERE user_id = $1", [s.id])).rowCount, 0);
+  });
+
+  it("rejects expired refresh tokens", async () => {
+    const s = await signIn();
+    await pool.query(
+      `UPDATE refresh_tokens SET expires_at = now() - interval '1 second'
+        WHERE session_id IN (SELECT id FROM sessions WHERE user_id = $1)`,
+      [s.id],
+    );
+    assert.equal((await refresh(s.refresh)).status, 401);
+  });
+
+  it("signing out revokes the refresh token, and only for that sign-in", async () => {
+    const s = await signIn();
+    const other = await signIn();
+    assert.equal((await auth("POST", "/api/auth/logout", { refresh: s.refresh })).status, 200);
+    assert.equal((await refresh(s.refresh)).status, 401);
+    assert.equal((await refresh(other.refresh)).status, 200);
+  });
+
+  it("accepts only unexpired access tokens as access tokens", async () => {
+    const s = await signIn();
+    const secret = process.env.JWT_SECRET!;
+    assert.equal(await me(jwt.sign({ sub: s.id, typ: "access" }, secret, { expiresIn: -1 })), 401);
+    assert.equal(await me(jwt.sign({ sub: s.id }, secret, { expiresIn: "7d" })), 401, "a cookie from before refresh tokens");
+    assert.equal(await me(s.refresh), 401);
+  });
+
+  it("refreshes a file link opened in a new tab, and redirects nowhere else", async () => {
+    const s = await signIn();
+    const id = crypto.randomUUID();
+    const file = `/api/documents/${id}/versions/${id}/file`;
+    // fetch() sets this header itself, so send the request the way a browser opens a link.
+    const location = await new Promise<string | undefined>((resolve, reject) =>
+      http
+        .get(base + file, { headers: { "sec-fetch-mode": "navigate" } }, (res) => resolve(res.resume().headers.location))
+        .on("error", reject),
+    );
+    assert.equal(location, `/api/auth/refresh?next=${encodeURIComponent(file)}`);
+    assert.equal((await auth("GET", file, {})).status, 401, "the web app's own requests still get a 401");
+    const back = await auth("GET", location!, { refresh: s.refresh });
+    assert.equal(back.location, file);
+    assert.equal(await me(back.access), 200);
+    assert.equal((await auth("GET", location!, {})).location, "/login");
+    for (const bad of ["https://evil.example", "//evil.example", `${file}/../../../x`, "/login"])
+      assert.equal((await auth("GET", `/api/auth/refresh?next=${encodeURIComponent(bad)}`, { refresh: s.refresh })).status, 400);
   });
 });
 

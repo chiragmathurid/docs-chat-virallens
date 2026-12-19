@@ -9,6 +9,24 @@ CREATE TABLE IF NOT EXISTS users (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
+-- One row per sign-in. Deleting it invalidates every refresh token issued for it.
+CREATE TABLE IF NOT EXISTS sessions (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions(user_id);
+
+-- Used tokens are kept (with used_at) until the session ends, so that reuse can be detected.
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+  token_hash text PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  used_at    timestamptz
+);
+CREATE INDEX IF NOT EXISTS refresh_tokens_session_idx ON refresh_tokens(session_id);
+
 -- A document is the logical thing ("Employee Handbook"); its versions are the uploads.
 -- current_version_id is the ONLY version that retrieval ever searches.
 CREATE TABLE IF NOT EXISTS documents (
